@@ -85,14 +85,14 @@ const LoginView = ({ onLogin, theme, onToggleTheme }) => {
     };
 
     return (
-        <div className="login-screen min-h-screen bg-slate-950 flex items-center justify-center p-6 relative overflow-hidden select-none">
+        <div className="login-screen h-screen overflow-x-hidden overflow-y-auto bg-slate-950 flex items-start justify-center p-6 relative select-none">
             <ThemeToggle theme={theme} onToggle={onToggleTheme} className="absolute right-6 top-6 z-20" />
             {/* Ambient Background Glows */}
             <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-[#1D76D2]/10 rounded-full blur-[120px] pointer-events-none" />
             <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-[#009688]/10 rounded-full blur-[120px] pointer-events-none" />
             <div className="absolute inset-0 opacity-[0.015]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '24px 24px' }} />
 
-            <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-[420px_1fr] gap-10 z-10 animate-in fade-in slide-in-from-bottom-6 duration-700">
+            <div className="my-auto w-full max-w-5xl grid grid-cols-1 lg:grid-cols-[420px_1fr] gap-10 z-10 animate-in fade-in slide-in-from-bottom-6 duration-700">
 
                 {/* Left Side: Login Form Card */}
                 <div className="bg-slate-900/60 backdrop-blur-xl border border-slate-800/80 rounded-2xl p-8 shadow-2xl flex flex-col justify-between">

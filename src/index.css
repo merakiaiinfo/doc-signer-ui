@@ -5,6 +5,16 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+  }
+
   body {
     @apply bg-[#F8FAFC] text-slate-900 font-sans antialiased;
   }
@@ -188,5 +198,45 @@ html.dark ::-webkit-scrollbar-thumb {
 
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #64748b;
+}
+
+.publish-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.publish-confetti i {
+  position: absolute;
+  left: var(--confetti-left);
+  top: -12px;
+  width: 6px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--confetti-color);
+  opacity: 0;
+  animation: publish-confetti-fall 1.5s ease-out var(--confetti-delay) both;
+}
+
+.publish-popper {
+  animation: publish-popper-bounce 600ms ease-out;
+}
+
+@keyframes publish-confetti-fall {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0); }
+  12% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--confetti-drift), 130px) rotate(300deg); }
+}
+
+@keyframes publish-popper-bounce {
+  0%, 100% { transform: scale(1) rotate(0); }
+  40% { transform: scale(1.25) rotate(-12deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publish-confetti { display: none; }
+  .publish-popper { animation: none; }
 }
 

@@ -3,7 +3,7 @@ import SignatureCanvas from 'react-signature-canvas';
 import { CheckSquare, Eraser, MousePointer2, Type, Upload } from 'lucide-react';
 import { docService } from '../services/docService';
 
-const SignaturePad = ({ userId, onSave, onCancel, profileMode = false }) => {
+const SignaturePad = ({ userId, onSave, onCancel, onSubmit, onError, profileMode = false }) => {
     const sigCanvas = useRef(null);
     const uploadInput = useRef(null);
     const [mode, setMode] = useState('DRAW');
@@ -97,6 +97,7 @@ const SignaturePad = ({ userId, onSave, onCancel, profileMode = false }) => {
     const handleSave = async () => {
         setError('');
         if (!profileMode && usingSavedSignature && existingSig) {
+            onSubmit?.();
             onSave(existingSig);
             return;
         }
@@ -110,6 +111,7 @@ const SignaturePad = ({ userId, onSave, onCancel, profileMode = false }) => {
         }
 
         setSaving(true);
+        onSubmit?.();
         try {
             await docService.saveSignature({
                 user_id: userId,
@@ -120,6 +122,7 @@ const SignaturePad = ({ userId, onSave, onCancel, profileMode = false }) => {
             onSave(signatureData);
         } catch (saveError) {
             setError(`Could not save your signature. ${saveError.message}`);
+            onError?.(saveError);
         } finally {
             setSaving(false);
         }

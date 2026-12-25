@@ -1,34 +1,41 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { SIGNATURE_BOX_HEIGHT_PX, SIGNATURE_BOX_WIDTH_PX } from './signerColors';
+import {
+    findAuthorSigner,
+    formatAuditRole,
+    getLogsFromAuthorPublish,
+    hasAuthorSignedToPublish,
+} from './auditLog';
 
 const CELL_PADDING = 4;
 const LINE_HEIGHT = 9;
 const FOOTER_HEIGHT = 18;
 const COLUMN_RATIOS = [0.18, 0.19, 0.13, 0.13, 0.12];
+const CSS_PX_TO_PDF_POINTS = 72 / 96;
 
-const normalizeLog = (log) => ({
-    createdAt: log.created_at || log.timestamp || '',
-    performer: String(log.performer_name || log.by || 'System Automator'),
-    role: formatAuditRole(log),
-    action: String(log.action_taken || log.action || 'UPDATE').toUpperCase(),
-    duration: log.duration_in_stage,
-    comments: String(log.comments || ''),
-});
-
-function formatAuditRole(log) {
-    if (log.role_name || log.role) {
-        return String(log.role_name || log.role)
-            .toLowerCase()
-            .replace(/\b\w/g, (letter) => letter.toUpperCase());
-    }
-
-    const fromStage = Number(log.from_stage);
-    const toStage = Number(log.to_stage);
-    if (fromStage === 1 && toStage === 2) return 'Author';
-    if (fromStage === 2 && toStage === 3) return 'Reviewer';
-    if (fromStage === 3 && toStage === 4) return 'Approver';
-    if (fromStage === 1 && toStage === 1) return 'Author';
-    return 'System';
-}
+const normalizeLog = (log, documentDetails, roleOptions, rawLogs) => {
+    const action = String(log.action_taken || log.action || 'UPDATE').toUpperCase();
+    const logTime = new Date(log.created_at || log.timestamp).getTime();
+    const hasPriorReturn = rawLogs.some((priorLog) => {
+        const priorAction = String(priorLog.action_taken || priorLog.action || '').toUpperCase();
+        const priorTime = new Date(priorLog.created_at || priorLog.timestamp).getTime();
+        return (priorAction === 'RETURN' || priorAction === 'RETURNED' || priorAction === 'RETURNED_FOR_FIX') && priorTime < logTime;
+    });
+    const isResubmit = hasPriorReturn && Number(log.from_stage) === 1 && Number(log.to_stage) === 2 && action === 'APPROVE';
+    const hasAuthorSignature = Boolean(log?.metadata?.signature_image || log?.metadata?.signature_data);
+    const displayAction = isResubmit
+        ? (hasAuthorSignature ? 'SIGN+RESUBMIT' : 'APPROVE+RESUBMIT')
+        : action;
+    const comments = log.comments && !String(log.comments).toLowerCase().includes('lifecycle') ? String(log.comments) : '';
+    return {
+        createdAt: log.created_at || log.timestamp || '',
+        performer: String(log.performer_name || log.by || 'System Automator'),
+        role: formatAuditRole(log, documentDetails, { ...roleOptions, fallback: 'System' }),
+        action: displayAction,
+        duration: log.duration_in_stage,
+        comments,
+    };
+};
 
 const formatTimestamp = (value) => {
     if (!value) return 'Time unavailable';
@@ -106,8 +113,18 @@ const appendSignerImages = async (pdf, signers = []) => {
 
         const { type, bytes } = decodeImageData(signatureData);
         const image = type === 'png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
-        const width = Math.min(page.getWidth() * 0.3, 120);
-        const height = width * 3 / 8;
+        const widthPx = Number(signer.box_width_px);
+        const heightPx = Number(signer.box_height_px);
+        const width = Math.min(
+            page.getWidth(),
+            (Number.isFinite(widthPx) && widthPx > 0 ? widthPx : SIGNATURE_BOX_WIDTH_PX) *
+                CSS_PX_TO_PDF_POINTS
+        );
+        const height = Math.min(
+            page.getHeight(),
+            (Number.isFinite(heightPx) && heightPx > 0 ? heightPx : SIGNATURE_BOX_HEIGHT_PX) *
+                CSS_PX_TO_PDF_POINTS
+        );
         const xCenter = (xPosition / 100) * page.getWidth();
         const yCenterFromTop = (yPosition / 100) * page.getHeight();
         if (!Number.isFinite(xCenter) || !Number.isFinite(yCenterFromTop)) continue;
@@ -179,13 +196,15 @@ export async function appendAuditLogPage(pdfBlob, documentDetails, { includeSign
         'Ledger Notes',
     ];
     const rawAuditLogs = Array.isArray(documentDetails.audit_log) ? documentDetails.audit_log : [];
+    const authorSigner = findAuthorSigner(documentDetails);
+    const authorSigned = hasAuthorSignedToPublish(documentDetails, authorSigner);
     const sealedEvent = rawAuditLogs.find((log) =>
         Number(log.from_stage) === 3 && Number(log.to_stage) === 4
     );
     const pdfGeneratedAt = formatTimestamp(sealedEvent?.created_at || sealedEvent?.timestamp);
-    const auditLogs = rawAuditLogs
-        .filter((log) => String(log.action_taken || log.action || '').toUpperCase() !== 'SUBMITTED')
-        .map(normalizeLog)
+    const filteredLogs = getLogsFromAuthorPublish(documentDetails);
+    const auditLogs = filteredLogs
+        .map((log) => normalizeLog(log, documentDetails, { authorSigner, authorSigned }, rawAuditLogs))
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     const auditPages = [];
     const documentTitle = documentDetails.title || `Document ${documentDetails.doc_id}`;

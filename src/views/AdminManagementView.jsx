@@ -3,6 +3,8 @@ import {
     Users, Building2, ShieldCheck, Mail, Trash2, Edit3, Search, PlusCircle, Settings, RefreshCw
 } from 'lucide-react';
 import { docService } from '../services/docService';
+import SlaConfigModal from '../components/SlaConfigModal';
+import SlaScheduleModal from '../components/SlaScheduleModal';
 
 const AdminManagementView = () => {
     const [activeTab, setActiveTab] = useState('config'); // config, users, departments, roles
@@ -39,11 +41,15 @@ const AdminManagementView = () => {
     const [deletingUserId, setDeletingUserId] = useState(null);
     const [userActionError, setUserActionError] = useState('');
     const [roleActionError, setRoleActionError] = useState('');
+    const [slaDepartment, setSlaDepartment] = useState(null);
+    const [slaNotice, setSlaNotice] = useState('');
+    const [isGlobalSlaOpen, setIsGlobalSlaOpen] = useState(false);
+    const [globalSlaNotice, setGlobalSlaNotice] = useState('');
+    const [isSlaScheduleOpen, setIsSlaScheduleOpen] = useState(false);
+    const [scheduleNotice, setScheduleNotice] = useState('');
     
     // Config states
     const [emailNotif, setEmailNotif] = useState(true);
-    const [slaEnforce, setSlaEnforce] = useState(true);
-    const [slaThreshold, setSlaThreshold] = useState(48);
     const [auditNotes, setAuditNotes] = useState('');
 
     const fetchAdminData = async () => {
@@ -430,35 +436,30 @@ const AdminManagementView = () => {
                                 </div>
                                 <div className="flex items-start justify-between">
                                     <div className="space-y-1 pr-6">
-                                        <label className="text-sm font-bold text-slate-700">SLA Enforcement Alerts</label>
-                                        <p className="text-xs text-slate-450 leading-relaxed font-medium">Flag and alert workflow items exceeding completion limits, triggering red flags in critical dashboards.</p>
+                                        <label className="text-sm font-bold text-slate-700">Global fallback SLA</label>
+                                        <p className="text-xs text-slate-450 leading-relaxed font-medium">Set review, approval and returned-document durations and reminder days.</p>
                                     </div>
-                                    <label className="relative inline-flex items-center cursor-pointer select-none">
-                                        <input 
-                                            type="checkbox" 
-                                            checked={slaEnforce} 
-                                            onChange={() => setSlaEnforce(!slaEnforce)}
-                                            className="sr-only peer" 
-                                        />
-                                        <div className="w-11 h-6 bg-slate-200 rounded-full peer-focus:outline-none transition-all duration-300 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                    </label>
+                                    <button type="button" onClick={() => { setGlobalSlaNotice(''); setIsGlobalSlaOpen(true); }}
+                                        className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-primary">
+                                        Configure SLA
+                                    </button>
                                 </div>
+                                {globalSlaNotice && <p role="status" className="text-sm text-emerald-700">{globalSlaNotice}</p>}
+                                <div className="flex items-start justify-between">
+                                    <div className="space-y-1 pr-6">
+                                        <p className="text-sm font-bold text-slate-700">Daily SLA alert schedule</p>
+                                        <p className="text-xs text-slate-450 leading-relaxed font-medium">Set when the server runs daily SLA alerts.</p>
+                                    </div>
+                                    <button type="button" onClick={() => { setScheduleNotice(''); setIsSlaScheduleOpen(true); }}
+                                        className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-primary">
+                                        Configure schedule
+                                    </button>
+                                </div>
+                                {scheduleNotice && <p role="status" className="text-sm text-emerald-700">{scheduleNotice}</p>}
                             </div>
 
                             {/* Inputs */}
                             <div className="space-y-5">
-                                <div className="space-y-2">
-                                    <label className="text-sm font-bold text-slate-700">SLA Threshold Duration (Hours)</label>
-                                    <div className="relative max-w-[200px]">
-                                        <input 
-                                            type="number" 
-                                            value={slaThreshold} 
-                                            onChange={(e) => setSlaThreshold(parseInt(e.target.value) || 0)}
-                                            className="w-full pl-3 pr-12 py-2 border border-slate-250 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/55 outline-none text-xs font-semibold text-slate-750" 
-                                        />
-                                        <span className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-[9px] font-black text-slate-400 uppercase tracking-wide">HRS</span>
-                                    </div>
-                                </div>
                                 <div className="space-y-2">
                                     <label className="text-sm font-bold text-slate-700">Audit Trail Reason Notes</label>
                                     <textarea 
@@ -604,6 +605,7 @@ const AdminManagementView = () => {
                                 />
                             </div>
                         </div>
+                        {slaNotice && <p role="status" className="px-6 py-3 text-sm font-medium text-emerald">{slaNotice}</p>}
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
@@ -635,6 +637,10 @@ const AdminManagementView = () => {
                                             </td>
                                             <td className="px-6 py-3.5 text-right">
                                                 <div className="flex justify-end gap-1 opacity-20 group-hover:opacity-100 transition-opacity">
+                                                    <button type="button" onClick={() => { setSlaNotice(''); setSlaDepartment(dept); }}
+                                                        className="rounded px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10">
+                                                        Configure SLA
+                                                    </button>
                                                     <button className="p-1.5 hover:bg-slate-100 rounded text-slate-500 hover:text-primary transition-all">
                                                         <Edit3 size={14} />
                                                     </button>
@@ -1075,6 +1081,35 @@ const AdminManagementView = () => {
                         </div>
                     </form>
                 </div>
+            )}
+            {slaDepartment && (
+                <SlaConfigModal
+                    department={slaDepartment}
+                    onClose={() => setSlaDepartment(null)}
+                    onSaved={() => {
+                        setSlaNotice(`SLA settings saved for ${slaDepartment.name}.`);
+                        setSlaDepartment(null);
+                    }}
+                />
+            )}
+            {isGlobalSlaOpen && (
+                <SlaConfigModal
+                    isGlobal
+                    onClose={() => setIsGlobalSlaOpen(false)}
+                    onSaved={() => {
+                        setGlobalSlaNotice('Global fallback SLA settings saved.');
+                        setIsGlobalSlaOpen(false);
+                    }}
+                />
+            )}
+            {isSlaScheduleOpen && (
+                <SlaScheduleModal
+                    onClose={() => setIsSlaScheduleOpen(false)}
+                    onSaved={() => {
+                        setScheduleNotice('Daily SLA alert schedule saved.');
+                        setIsSlaScheduleOpen(false);
+                    }}
+                />
             )}
         </div>
     );

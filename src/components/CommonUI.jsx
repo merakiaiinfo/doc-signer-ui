@@ -35,6 +35,7 @@ export const KpiCard = ({ title, value, badge, icon: Icon, colorClass }) => (
 );
 
 export const StatusBadge = ({ status }) => {
+    const normalizedStatus = String(status || 'DRAFT').toUpperCase();
     const styles = {
         'UNDER_REVIEW': 'bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-900/20 dark:text-amber-400',
         'DRAFT': 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400',
@@ -42,27 +43,32 @@ export const StatusBadge = ({ status }) => {
         'PENDING_REVIEW': 'bg-amber-50 text-amber-700 border-amber-100',
         'PENDING_APPROVAL': 'bg-blue-50 text-[#1D76D2] border-blue-100',
         'RETURNED_FOR_FIX': 'bg-[#D32F2F]/10 text-[#D32F2F] border-[#D32F2F]/20',
+        'RETURNED': 'bg-[#D32F2F]/10 text-[#D32F2F] border-[#D32F2F]/20',
+        'RETURN_TO_AUTHOR': 'bg-[#D32F2F]/10 text-[#D32F2F] border-[#D32F2F]/20',
     };
+    const isReturned = ['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR'].includes(normalizedStatus);
 
     return (
         <span className={cn(
             "px-2.5 py-1 text-[9px] font-black rounded border uppercase tracking-widest inline-flex items-center gap-1",
-            styles[status] || styles['DRAFT']
+            styles[normalizedStatus] || styles['DRAFT']
         )}>
             <span className={cn("w-1 h-1 rounded-full",
-                status === 'CLOSED' ? 'bg-[#009688]' :
-                status === 'RETURNED_FOR_FIX' ? 'bg-[#D32F2F]' :
-                status === 'DRAFT' ? 'bg-slate-400' :
+                normalizedStatus === 'CLOSED' ? 'bg-[#009688]' :
+                isReturned ? 'bg-[#D32F2F]' :
+                normalizedStatus === 'DRAFT' ? 'bg-slate-400' :
                 'bg-[#FF9800]'
             )} />
-            {status.replace(/_/g, ' ')}
+            {normalizedStatus.replace(/_/g, ' ')}
         </span>
     );
 };
 
-export const StageProgressBar = ({ currentStage }) => {
+export const StageProgressBar = ({ currentStage, isLocalDraft = false, isClosed = false }) => {
+    if (isLocalDraft) return null;
+
     const stages = [
-        { id: 1, label: 'Draft' },
+        { id: 1, label: 'Publish' },
         { id: 2, label: 'Review' },
         { id: 3, label: 'Approval' },
         { id: 4, label: 'Sealed' }
@@ -75,15 +81,15 @@ export const StageProgressBar = ({ currentStage }) => {
                     <div className="flex items-center gap-2">
                         <div className={cn(
                             "w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-extrabold transition-all duration-500 border",
-                            currentStage > stage.id ? "bg-[#009688] border-[#009688] text-white shadow-sm" :
+                            currentStage > stage.id || (isClosed && stage.id === 4) ? "bg-[#009688] border-[#009688] text-white shadow-sm" :
                             currentStage === stage.id ? "bg-[#1D76D2] border-[#1D76D2] text-white ring-4 ring-[#1D76D2]/10 shadow-sm" :
                             "bg-white border-slate-200 text-slate-400"
                         )}>
-                            {currentStage > stage.id ? '✓' : stage.id}
+                            {currentStage > stage.id || (isClosed && stage.id === 4) ? '✓' : stage.id}
                         </div>
                         <span className={cn(
                             "text-[10px] font-bold uppercase tracking-wider transition-colors duration-500",
-                            currentStage > stage.id ? "text-[#009688]" :
+                            currentStage > stage.id || (isClosed && stage.id === 4) ? "text-[#009688]" :
                             currentStage === stage.id ? "text-[#1D76D2]" :
                             "text-slate-400"
                         )}>

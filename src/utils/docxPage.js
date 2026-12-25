@@ -81,9 +81,27 @@ export async function renderDocxPages(file) {
                 throw new Error('Could not measure a rendered page.');
             }
 
+            const bounds = section.getBoundingClientRect();
+            const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+            const textRuns = [];
+            let node;
+            while ((node = walker.nextNode())) {
+                for (const match of node.textContent.matchAll(/\S+/g)) {
+                    const range = document.createRange();
+                    range.setStart(node, match.index);
+                    range.setEnd(node, match.index + match[0].length);
+                    const rect = range.getBoundingClientRect();
+                    if (rect.width && rect.height) textRuns.push({
+                        text: match[0], x: (rect.left - bounds.left) / width,
+                        y: (rect.top - bounds.top) / height, width: rect.width / width, height: rect.height / height,
+                    });
+                }
+            }
+
             return {
                 pageNode: section.cloneNode(true),
                 pageSize: { width, height },
+                textRuns,
             };
         });
 

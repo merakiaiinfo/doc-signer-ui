@@ -75,7 +75,8 @@ const Sidebar = ({ currentUser, onLogout, theme, onToggleTheme }) => {
 
             <nav className="flex-1 p-4 space-y-1.5">
                 {navItems.map((item) => {
-                    const isActive = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path));
+                    const isActive = location.pathname === item.path ||
+                        (item.path !== '/' && item.path !== '/admin' && location.pathname.startsWith(item.path));
                     return (
                         <Link
                             key={item.path}
@@ -156,9 +157,9 @@ const App = () => {
 
     return (
         <Router>
-            <div className="flex min-h-screen bg-professional-mist">
+            <div className="flex h-screen overflow-hidden bg-professional-mist">
                 <Sidebar currentUser={currentUser} onLogout={handleLogout} theme={theme} onToggleTheme={toggleTheme} />
-                <div className="flex-1 flex flex-col min-w-0">
+                <div className="flex-1 flex h-full min-h-0 flex-col min-w-0 overflow-hidden">
                     <Suspense fallback={<PageLoading />}>
                         <Routes>
                             {/* Home dashboard for every role */}

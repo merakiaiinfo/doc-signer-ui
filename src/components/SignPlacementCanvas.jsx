@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MousePointer2, GripVertical, X, Loader2, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { MousePointer2, GripVertical, X, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { cn } from './CommonUI';
 import { useDocxPage } from '../utils/useDocxPage';
 import { usePdfPage } from '../utils/usePdfPage';
@@ -11,6 +11,10 @@ import {
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 const MAX_SCALE = 1.25;
+const FALLBACK_PAGE_SIZE = { width: 816, height: 1056 };
+
+const getBoxSize = (value, pageDimension) =>
+    `${(value / pageDimension) * 100}%`;
 
 const DocxPageBody = ({ page }) => {
     // The rendered page is a detached DOM tree, so mount it through a callback ref.
@@ -44,6 +48,7 @@ const SignPlacementCanvas = ({
     previewUrl = '',
     boxes = [],
     onMove,
+    onResize,
     onRemove,
     focusedKey,
     interactive = true,
@@ -55,6 +60,7 @@ const SignPlacementCanvas = ({
     const viewportRef = useRef(null);
     const pageRefs = useRef(new Map());
     const dragMeta = useRef(null);
+    const resizeMeta = useRef(null);
     const currentPageRef = useRef(1);
     const scrollLockUntil = useRef(0);
     const [draggingKey, setDraggingKey] = useState(null);
@@ -193,6 +199,7 @@ const SignPlacementCanvas = ({
 
     const endDrag = () => {
         dragMeta.current = null;
+        resizeMeta.current = null;
         setDraggingKey(null);
     };
 
@@ -222,37 +229,55 @@ const SignPlacementCanvas = ({
 
     const handlePointerMove = (event) => {
         const meta = dragMeta.current;
-        if (!meta || !onMove) return;
+        if (meta && onMove) {
+            const rect = meta.pageEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
 
-        const rect = meta.pageEl.getBoundingClientRect();
+            // Extra margin keeps the role badge and remove button inside the page.
+            const minX = meta.halfW + 8;
+            const maxX = rect.width - meta.halfW - 8;
+            const minY = meta.halfH + 16;
+            const maxY = rect.height - meta.halfH - 16;
+
+            const centerX = clamp(
+                event.clientX - rect.left - meta.offsetX,
+                Math.min(minX, maxX),
+                Math.max(minX, maxX)
+            );
+            const centerY = clamp(
+                event.clientY - rect.top - meta.offsetY,
+                Math.min(minY, maxY),
+                Math.max(minY, maxY)
+            );
+
+            onMove(
+                meta.key,
+                Math.round((centerX / rect.width) * 10000) / 100,
+                Math.round((centerY / rect.height) * 10000) / 100
+            );
+            return;
+        }
+
+        const resize = resizeMeta.current;
+        if (!resize || !onResize) return;
+        const rect = resize.pageEl.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
 
-        // Extra margin keeps the role badge and remove button inside the page.
-        const minX = meta.halfW + 8;
-        const maxX = rect.width - meta.halfW - 8;
-        const minY = meta.halfH + 16;
-        const maxY = rect.height - meta.halfH - 16;
-
-        const centerX = clamp(
-            event.clientX - rect.left - meta.offsetX,
-            Math.min(minX, maxX),
-            Math.max(minX, maxX)
+        const width = clamp(
+            resize.widthPx + event.clientX - resize.startX,
+            80,
+            Math.min(280, rect.width - 32)
         );
-        const centerY = clamp(
-            event.clientY - rect.top - meta.offsetY,
-            Math.min(minY, maxY),
-            Math.max(minY, maxY)
+        const height = clamp(
+            resize.heightPx + event.clientY - resize.startY,
+            28,
+            Math.min(120, rect.height - 32)
         );
-
-        onMove(
-            meta.key,
-            Math.round((centerX / rect.width) * 10000) / 100,
-            Math.round((centerY / rect.height) * 10000) / 100
-        );
+        onResize(resize.key, Math.round(width), Math.round(height));
     };
 
     const nudgeBox = (event, box) => {
-        if (!interactive || !onMove) return;
+        if (event.target !== event.currentTarget || !interactive || !onMove) return;
         const pageEl = event.currentTarget.closest('[data-docx-page]');
         const rect = pageEl?.getBoundingClientRect();
         if (!rect) return;
@@ -287,15 +312,17 @@ const SignPlacementCanvas = ({
         );
     };
 
-    const renderBoxes = (pageNumber) =>
-        boxes
+    const renderBoxes = (pageNumber) => {
+        const pageSize = renderedDocument.pages[pageNumber - 1]?.pageSize ||
+            FALLBACK_PAGE_SIZE;
+        return boxes
             .filter((box) => (box.pageNumber || 1) === pageNumber)
             .map((box) => (
                 <div
                     key={box.key}
                     data-placement-key={box.key}
                     role="group"
-                    aria-label={`${box.name} ${box.role} signature box on page ${pageNumber}. Use arrow keys to move, Delete to remove.`}
+                    aria-label={`${box.name} ${box.role} signature box on page ${pageNumber}. Arrow keys move, Shift plus arrows moves faster, Delete removes.`}
                     tabIndex={interactive ? 0 : -1}
                     onPointerDown={(event) => handlePointerDown(event, box.key)}
                     onPointerMove={handlePointerMove}
@@ -306,8 +333,12 @@ const SignPlacementCanvas = ({
                     style={{
                         left: `${box.xPct}%`,
                         top: `${box.yPct}%`,
-                        width: boxWidth,
-                        height: boxHeight,
+                        width: box.widthPx
+                            ? getBoxSize(box.widthPx, pageSize.width)
+                            : boxWidth,
+                        height: box.heightPx
+                            ? getBoxSize(box.heightPx, pageSize.height)
+                            : boxHeight,
                         borderColor: box.color,
                         backgroundColor: `${box.color}0F`,
                         boxShadow:
@@ -329,8 +360,57 @@ const SignPlacementCanvas = ({
                         className="absolute -top-2 left-2 rounded px-1.5 py-[1px] text-[7px] font-black uppercase tracking-widest text-white shadow-sm"
                         style={{ backgroundColor: box.color }}
                     >
-                        {box.role || 'Signer'}
+                        {box.role || 'Author'}
                     </span>
+
+                    {interactive && onResize && (
+                        <button
+                            type="button"
+                            aria-label={`Resize ${box.name} placement`}
+                            title="Drag or use arrow keys to resize"
+                            onKeyDown={(event) => {
+                                const direction = {
+                                    ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+                                    ArrowUp: [0, -1], ArrowDown: [0, 1],
+                                }[event.key];
+                                if (!direction) return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                const step = event.shiftKey ? 10 : 2;
+                                const pageSize = renderedDocument.pages[pageNumber - 1]?.pageSize || FALLBACK_PAGE_SIZE;
+                                onResize(box.key,
+                                    clamp((box.widthPx || SIGNATURE_BOX_WIDTH_PX) + direction[0] * step, 80, Math.min(280, pageSize.width - 32)),
+                                    clamp((box.heightPx || SIGNATURE_BOX_HEIGHT_PX) + direction[1] * step, 28, Math.min(120, pageSize.height - 32))
+                                );
+                            }}
+                            onPointerDown={(event) => {
+                                event.stopPropagation();
+                                if (event.button !== undefined && event.button !== 0) return;
+                                const pageEl = event.currentTarget.closest('[data-docx-page]');
+                                if (!pageEl) return;
+                                resizeMeta.current = {
+                                    key: box.key,
+                                    pageEl,
+                                    startX: event.clientX,
+                                    startY: event.clientY,
+                                    widthPx: box.widthPx || SIGNATURE_BOX_WIDTH_PX,
+                                    heightPx: box.heightPx || SIGNATURE_BOX_HEIGHT_PX,
+                                };
+                                setDraggingKey(box.key);
+                                try {
+                                    event.currentTarget.setPointerCapture(event.pointerId);
+                                } catch {
+                                    // Pointer capture is unavailable in some embedded browsers.
+                                }
+                            }}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
+                            onLostPointerCapture={endDrag}
+                            className="absolute -bottom-2.5 -right-2.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-primary hover:border-primary/40 flex items-center justify-center shadow-sm cursor-nwse-resize touch-none"
+                        >
+                            <Maximize2 size={9} />
+                        </button>
+                    )}
 
                     {interactive && onRemove && (
                         <button
@@ -363,6 +443,7 @@ const SignPlacementCanvas = ({
                     </div>
                 </div>
             ));
+    };
 
     const renderEmptyState = (pageNumber) =>
         interactive && boxes.length === 0 && pageNumber === currentPage ? (

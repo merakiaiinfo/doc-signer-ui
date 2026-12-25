@@ -1,11 +1,73 @@
 import { MOCK_DOCUMENTS, MOCK_ANALYTICS, MOCK_BOTTLENECKS } from '../mock/mockData';
 import { draftService } from './draftService';
 import { appendAuditLogPage } from '../utils/auditPdf';
+import { SIGNATURE_BOX_HEIGHT_PX, SIGNATURE_BOX_WIDTH_PX } from '../utils/signerColors';
 
 const USE_MOCK = false; // Easily switch to false when backend is ready
 const API_BASE_URL = '/api';
 
+const readApiResponse = async (response, operation) => {
+    let result;
+    try {
+        result = await response.json();
+    } catch {
+        if (!response.ok) {
+            throw new Error(`Failed to ${operation} (${response.status})`);
+        }
+        throw new Error(`The server returned an invalid response while trying to ${operation}.`);
+    }
+
+    if (!response.ok) {
+        throw new Error(result?.error || `Failed to ${operation} (${response.status})`);
+    }
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+        throw new Error(`The server returned an invalid response while trying to ${operation}.`);
+    }
+    if (result?.success === false || result?.error) {
+        throw new Error(result.error || result.message || `The server rejected the request to ${operation}.`);
+    }
+    return result;
+};
+
+const requestSlaConfig = async (path, data) => {
+    const userId = localStorage.getItem('sim_user_id') || '4';
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+        method: data === undefined ? 'GET' : 'PUT',
+        headers: {
+            'x-user-id': userId,
+            ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    });
+    if (response.status === 204) return null;
+    return readApiResponse(response, data === undefined ? 'load SLA configuration' : 'save SLA configuration');
+};
+
 export const docService = {
+    getGlobalSla() {
+        return requestSlaConfig('/admin/sla');
+    },
+
+    updateGlobalSla(data) {
+        return requestSlaConfig('/admin/sla', data);
+    },
+
+    getDepartmentSla(deptId) {
+        return requestSlaConfig(`/admin/departments/${encodeURIComponent(deptId)}/sla`);
+    },
+
+    updateDepartmentSla(deptId, data) {
+        return requestSlaConfig(`/admin/departments/${encodeURIComponent(deptId)}/sla`, data);
+    },
+
+    getSlaSchedule() {
+        return requestSlaConfig('/admin/sla/schedule');
+    },
+
+    updateSlaSchedule(data) {
+        return requestSlaConfig('/admin/sla/schedule', data);
+    },
+
     // Get all documents
     async getDocuments() {
         if (USE_MOCK) return Promise.resolve(MOCK_DOCUMENTS);
@@ -32,14 +94,44 @@ export const docService = {
 
     async getHomeDocuments() {
         const documents = await this.getDocuments();
+        const currentUserId = localStorage.getItem('sim_user_id');
         return Promise.all(documents.map(async (document) => {
             const stage = Number(document.current_stage_id);
-            if (document.is_local_draft || ![2, 3, 4].includes(stage) ||
-                (Array.isArray(document.signers) && document.signers.length > 0)) {
+            const status = String(document.status || '').toUpperCase();
+            const isReturned = ['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR'].includes(status);
+            const signers = Array.isArray(document.signers) ? document.signers : [];
+            const hasSigners = signers.length > 0;
+            const hasReviewerName = signers.some((signer) =>
+                String(signer.role_name || signer.role || '').toLowerCase().includes('review') &&
+                (signer.full_name || signer.name || signer.email)
+            );
+            const hasReturnPerformerName = (Array.isArray(document.audit_log) ? document.audit_log : [])
+                .some((log) =>
+                    ['RETURN', 'RETURNED', 'RETURNED_FOR_FIX', 'RETURN_TO_AUTHOR'].includes(
+                        String(log.action_taken || log.action || '').toUpperCase()
+                    ) && log.performer_name
+                );
+            const assignedToCurrentUser = signers.some((signer) => String(signer.user_id) === String(currentUserId)) ||
+                [
+                    document.assigned_reviewer_id, document.reviewer_user_id,
+                    document.assigned_approver_id, document.approver_user_id,
+                ].some((id) => id != null && String(id) === String(currentUserId));
+            const needsStageHistory = [2, 3].includes(stage) && !isReturned &&
+                assignedToCurrentUser && !(Array.isArray(document.audit_log) && document.audit_log.length);
+            if (
+                document.is_local_draft ||
+                (!isReturned && ![2, 3, 4].includes(stage)) ||
+                (!needsStageHistory && hasSigners && (!isReturned || hasReviewerName || hasReturnPerformerName))
+            ) {
                 return document;
             }
-            const details = await this.getDocumentById(document.doc_id);
-            return { ...document, ...details };
+            try {
+                const details = await this.getDocumentById(document.doc_id, { hydrateSignatures: false });
+                return { ...document, ...details };
+            } catch (error) {
+                console.warn('Could not load document history for the home page:', error);
+                return document;
+            }
         }));
     },
 
@@ -52,10 +144,10 @@ export const docService = {
         Object.keys(data).forEach(key => {
             const value = data[key];
             if (value === null || value === undefined) return;
-            if (Array.isArray(value)) {
-                value.forEach(item => formData.append(key, item));
-            } else if (key === 'notification_payload' || key === 'signers') {
+            if (key === 'notification_payload' || key === 'signers') {
                 formData.append(key, JSON.stringify(value));
+            } else if (Array.isArray(value)) {
+                value.forEach(item => formData.append(key, item));
             } else {
                 formData.append(key, value);
             }
@@ -68,9 +160,7 @@ export const docService = {
             },
             body: formData
         });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `Failed to create document (${response.status})`);
-        return result;
+        return readApiResponse(response, 'create the document');
     },
 
     async getGoogleDocPreviewFile(googleDocUrl, documentTitle) {
@@ -109,18 +199,24 @@ export const docService = {
     },
 
     // Get document by ID
-    async getDocumentById(id) {
+    async getDocumentById(id, { recordView = false, hydrateSignatures = true } = {}) {
         const localDraft = await draftService.get(id);
         if (localDraft?.is_local_draft) {
             const userId = localStorage.getItem('sim_user_id') || '4';
             if (String(localDraft.author_id) !== String(userId)) {
                 throw new Error('You do not have access to this local draft.');
             }
-            return localDraft;
+            const hydrated = await this.hydrateSignerSignatures(
+                Array.isArray(localDraft.signers) ? localDraft.signers : []
+            );
+            return { ...localDraft, ...hydrated };
         }
         if (USE_MOCK) return Promise.resolve(MOCK_DOCUMENTS.find(d => d.doc_id === id));
         const userId = localStorage.getItem('sim_user_id') || '4';
-        const response = await fetch(`${API_BASE_URL}/documents/${id}`, {
+        const url = recordView
+            ? `${API_BASE_URL}/documents/${id}?recordView=true`
+            : `${API_BASE_URL}/documents/${id}`;
+        const response = await fetch(url, {
             cache: 'no-store',
             headers: {
                 'x-user-id': userId,
@@ -131,7 +227,116 @@ export const docService = {
         if (!response.ok) {
             throw new Error(`Failed to load document (${response.status})`);
         }
-        return response.json();
+        const documentDetails = await response.json();
+        if (!localDraft?.is_local_source_cache ||
+            !Array.isArray(localDraft.signers)) {
+            if (!hydrateSignatures) return documentDetails;
+            const hydrated = await this.hydrateSignerSignatures(
+                Array.isArray(documentDetails.signers) ? documentDetails.signers : []
+            );
+            return { ...documentDetails, ...hydrated };
+        }
+
+        const signerRoleKey = (signer) => {
+            const role = String(signer.role_name || signer.role || signer.assignment || '').toLowerCase();
+            return role.startsWith('approv') ? 'approver'
+                : role.startsWith('author') || role.startsWith('sign') ? 'author' : 'reviewer';
+        };
+        const signerIdentity = (signer) => `${signerRoleKey(signer)}:${signer.user_id}`;
+        const cachedSignersByIdentity = new Map(
+            localDraft.signers.map((signer) => [signerIdentity(signer), signer])
+        );
+        const serverSigners = Array.isArray(documentDetails.signers)
+            ? documentDetails.signers
+            : localDraft.signers;
+        const mergedSigners = serverSigners.map((serverSigner) => {
+            const cachedSigner = cachedSignersByIdentity.get(signerIdentity(serverSigner));
+            if (!cachedSigner) return serverSigner;
+
+            return {
+                ...cachedSigner,
+                ...serverSigner,
+                x_pos: cachedSigner.x_pos ?? serverSigner.x_pos,
+                y_pos: cachedSigner.y_pos ?? serverSigner.y_pos,
+                page_number: cachedSigner.page_number ?? serverSigner.page_number,
+                box_width_px: cachedSigner.box_width_px ?? serverSigner.box_width_px,
+                box_height_px: cachedSigner.box_height_px ?? serverSigner.box_height_px,
+                signature_data: serverSigner.signature_data ||
+                    serverSigner.signature_image ||
+                    cachedSigner.signature_data ||
+                    cachedSigner.signature_image,
+                signature_image: serverSigner.signature_image || cachedSigner.signature_image,
+            };
+        });
+        // Some API responses omit the author after the publish transition because
+        // the author has already signed. Preserve that signer from the publish
+        // cache so the signed author box and its placement remain visible.
+        const authorSignRequired = documentDetails.author_sign_required === true ||
+            String(documentDetails.author_sign_required || '').toLowerCase() === 'true' ||
+            localDraft.createPayload?.author_sign_required === true ||
+            String(localDraft.createPayload?.author_sign_required || '').toLowerCase() === 'true';
+        if (authorSignRequired) {
+            const cachedAuthor = localDraft.signers.find((signer) =>
+                signerRoleKey(signer) === 'author' &&
+                String(signer.user_id) === String(documentDetails.author_id ?? localDraft.author_id)
+            );
+            const authorAlreadyReturned = cachedAuthor && mergedSigners.some((signer) =>
+                signerRoleKey(signer) === 'author' &&
+                String(signer.user_id) === String(cachedAuthor.user_id)
+            );
+            if (cachedAuthor && !authorAlreadyReturned) mergedSigners.push(cachedAuthor);
+        }
+        if (!hydrateSignatures) return { ...documentDetails, signers: mergedSigners };
+        const hydrated = await this.hydrateSignerSignatures(mergedSigners);
+        return { ...documentDetails, ...hydrated };
+    },
+
+    async hydrateSignerSignatures(signers) {
+        const results = await Promise.all(signers.map(async (signer) => {
+            const status = String(signer.status || '').toUpperCase();
+            if (!['SIGNED', 'APPROVED', 'COMPLETED', 'DONE'].includes(status)) {
+                return { signer, signatureError: null };
+            }
+            const inlineSignature = signer.signature_data || signer.signature_image;
+            if (inlineSignature) {
+                return {
+                    signer: { ...signer, signature_data: inlineSignature },
+                    signatureError: null,
+                };
+            }
+
+            try {
+                const signature = await this.getSignature(signer.user_id);
+                const signatureData = signature?.signature_data || signature?.signature_image;
+                if (signatureData) {
+                    return { signer: { ...signer, signature_data: signatureData }, signatureError: null };
+                }
+                return {
+                    signer,
+                    signatureError: {
+                        userId: String(signer.user_id),
+                        signerName: signer.full_name || signer.name || `User ${signer.user_id}`,
+                        message: 'The server did not return signature data for this completed signer.',
+                    },
+                };
+            } catch (error) {
+                console.error(`Failed to hydrate signature for signer ${signer.user_id}:`, error);
+                return {
+                    signer,
+                    signatureError: {
+                        userId: String(signer.user_id),
+                        signerName: signer.full_name || signer.name || `User ${signer.user_id}`,
+                        message: error.message || 'The server could not load this signature.',
+                    },
+                };
+            }
+        }));
+        return {
+            signers: results.map(({ signer }) => signer),
+            signatureErrors: results
+                .map(({ signatureError }) => signatureError)
+                .filter(Boolean),
+        };
     },
 
     async deleteDocument(id) {
@@ -151,6 +356,56 @@ export const docService = {
         if (localDraft?.is_local_source_cache) await draftService.delete(id);
     },
 
+    async deleteSignerAssignment(documentId, signerAssignmentId, signerUserId = null) {
+        const userId = localStorage.getItem('sim_user_id') || '4';
+        const response = await fetch(
+            `${API_BASE_URL}/documents/${encodeURIComponent(documentId)}/signers/${encodeURIComponent(signerAssignmentId)}`,
+            {
+                method: 'DELETE',
+                headers: { 'x-user-id': userId },
+            }
+        );
+        const result = response.status === 204
+            ? { success: true }
+            : await readApiResponse(response, 'remove pending signer assignment');
+        const cached = await draftService.get(documentId);
+        if (cached?.is_local_source_cache && Array.isArray(cached.signers)) {
+            const matches = (signer) => {
+                const assignmentId = signer.signer_assignment_id ?? signer.signerAssignmentId ??
+                    signer.assignment_id ?? signer.signer_id ?? signer.id;
+                return (signerUserId != null && String(signer.user_id) === String(signerUserId)) ||
+                    (assignmentId != null && String(assignmentId) === String(signerAssignmentId));
+            };
+            const signers = cached.signers.filter((signer) => !matches(signer));
+            const placements = Object.fromEntries(Object.entries(cached.placements || {}).filter(([key]) =>
+                !cached.signers.some((signer) => matches(signer) && key.endsWith(`-${signer.user_id}`))
+            ));
+            await draftService.save({ ...cached, signers, placements });
+        }
+        return result;
+    },
+
+    async updateReturnedDocument(documentId, data, replacementFile = null) {
+        const userId = localStorage.getItem('sim_user_id') || '4';
+        const body = new FormData();
+        Object.entries(data).forEach(([key, value]) => {
+            body.append(key, typeof value === 'object'
+                ? JSON.stringify(value)
+                : value);
+        });
+        if (replacementFile) body.append('file', replacementFile);
+
+        const response = await fetch(
+            `${API_BASE_URL}/documents/${encodeURIComponent(documentId)}`,
+            {
+                method: 'PUT',
+                headers: { 'x-user-id': userId },
+                body,
+            }
+        );
+        return readApiResponse(response, 'edit and resubmit the document');
+    },
+
     // Persist signature placement coordinates for all workflow signers
     async saveSignerPositions(id, signers) {
         const localDraft = await draftService.get(id);
@@ -159,17 +414,32 @@ export const docService = {
                 .filter((signer) => signer.x_pos > 0)
                 .map((signer) => {
                     const role = String(signer.role_name || signer.role || '').toLowerCase();
-                    const key = `${role.startsWith('approv') ? 'approver' : 'reviewer'}-${signer.user_id}`;
+                    const roleKey = role.startsWith('approv')
+                        ? 'approver'
+                        : role.startsWith('author') || role.startsWith('sign')
+                                ? 'author'
+                            : 'reviewer';
+                    const key = `${roleKey}-${signer.user_id}`;
                     return [key, {
                         xPct: signer.x_pos,
                         yPct: signer.y_pos,
                         pageNumber: signer.page_number || 1,
+                        widthPx: signer.box_width_px || SIGNATURE_BOX_WIDTH_PX,
+                        heightPx: signer.box_height_px || SIGNATURE_BOX_HEIGHT_PX,
                     }];
                 }));
             await draftService.save({ ...localDraft, signers, placements });
             return { success: true };
         }
+        if (localDraft?.is_local_source_cache) {
+            await draftService.save({ ...localDraft, signers });
+        }
         if (USE_MOCK) return Promise.resolve({ success: true });
+        
+        // For resubmit, filter out signers without user_id (they're already assigned from first publish)
+        // Only send signers that have valid user_ids (new signers or modified signers)
+        const validSigners = signers.filter(signer => signer.user_id && signer.user_id > 0);
+        
         const userId = localStorage.getItem('sim_user_id') || '1';
         const response = await fetch(`${API_BASE_URL}/documents/${id}/signers`, {
             method: 'PUT',
@@ -177,10 +447,9 @@ export const docService = {
                 'Content-Type': 'application/json',
                 'x-user-id': userId
             },
-            body: JSON.stringify({ signers })
+            body: JSON.stringify({ signers: validSigners })
         });
-        if (!response.ok) throw new Error('Failed to save signer positions');
-        return response.json();
+        return readApiResponse(response, 'save signer positions');
     },
 
     // Download document source
@@ -319,9 +588,7 @@ export const docService = {
             },
             body: JSON.stringify(transitionData)
         });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `Failed to transition document (${response.status})`);
-        return result;
+        return readApiResponse(response, 'transition the document');
     },
 
     // Signature Management
@@ -343,29 +610,43 @@ export const docService = {
             },
             body: JSON.stringify(sigData)
         });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `Failed to save signature (${response.status})`);
-        return result;
+        return readApiResponse(response, 'save the signature');
     },
 
     // Get Analytics Summary
-    async getAnalytics() {
+    async getAnalytics(filters = {}) {
         if (USE_MOCK) return Promise.resolve(MOCK_ANALYTICS);
         const userId = localStorage.getItem('sim_user_id') || '4';
-        const response = await fetch(`${API_BASE_URL}/analytics/aging`, {
+        const query = new URLSearchParams();
+        if (filters.user_id) query.set('user_id', filters.user_id);
+        if (filters.from) query.set('from', filters.from);
+        if (filters.to) query.set('to', filters.to);
+        if (filters.action && filters.action !== 'ALL') query.set('action', filters.action);
+        if (filters.q?.trim()) query.set('q', filters.q.trim());
+        const queryString = query.toString();
+        const suffix = queryString ? `?${queryString}` : '';
+        const response = await fetch(`${API_BASE_URL}/analytics/aging${suffix}`, {
             headers: { 'x-user-id': userId }
         });
-        return response.json();
+        return readApiResponse(response, 'load document aging analytics');
     },
 
     // Get Bottlenecks
-    async getBottlenecks() {
+    async getBottlenecks(filters = {}) {
         if (USE_MOCK) return Promise.resolve(MOCK_BOTTLENECKS);
         const userId = localStorage.getItem('sim_user_id') || '4';
-        const response = await fetch(`${API_BASE_URL}/analytics/bottlenecks`, {
+        const query = new URLSearchParams();
+        if (filters.user_id) query.set('user_id', filters.user_id);
+        if (filters.from) query.set('from', filters.from);
+        if (filters.to) query.set('to', filters.to);
+        if (filters.action && filters.action !== 'ALL') query.set('action', filters.action);
+        if (filters.q?.trim()) query.set('q', filters.q.trim());
+        const queryString = query.toString();
+        const suffix = queryString ? `?${queryString}` : '';
+        const response = await fetch(`${API_BASE_URL}/analytics/bottlenecks${suffix}`, {
             headers: { 'x-user-id': userId }
         });
-        return response.json();
+        return readApiResponse(response, 'load workflow bottleneck analytics');
     },
 
     // Get reviewers/approvers for document creation (DOC_CREATE permission)
@@ -376,10 +657,32 @@ export const docService = {
             headers: { 'x-user-id': userId }
         });
         if (!response.ok) return [];
-        return response.json();
+        const signers = await response.json();
+        if (!Array.isArray(signers)) return [];
+
+        const mergedByUser = new Map();
+        signers.forEach((signer) => {
+            const userIdKey = String(signer.user_id);
+            const existing = mergedByUser.get(userIdKey);
+            const roleNames = [
+                ...(Array.isArray(existing?.roles) ? existing.roles : []),
+                ...(Array.isArray(signer.roles) ? signer.roles : []),
+                existing?.role,
+                signer.role,
+                existing?.role_name,
+                signer.role_name,
+            ].filter(Boolean);
+
+            mergedByUser.set(userIdKey, {
+                ...(existing || {}),
+                ...signer,
+                roles: [...new Set(roleNames)],
+            });
+        });
+        return [...mergedByUser.values()];
     },
 
-    async publishLocalDraft(id, currentSigners = null) {
+    async publishLocalDraft(id, currentSigners = null, authorSignature = null) {
         const draft = await draftService.get(id);
         if (!draft?.is_local_draft) throw new Error('Local draft could not be found.');
 
@@ -390,6 +693,59 @@ export const docService = {
             email_message: legacyMessage,
             ...createPayload
         } = draft.createPayload || {};
+        const authorId = String(draft.createPayload?.author_id || draft.author_id || '');
+        const authorSignRequired = draft.createPayload?.author_sign_required === true ||
+            String(draft.createPayload?.author_sign_required || '').toLowerCase() === 'true';
+        const placementKey = (signer) => {
+            const role = String(signer.assignment || signer.role_name || signer.role || '').toLowerCase();
+            const kind = role.startsWith('approv') ? 'approver'
+                : role.startsWith('author') || role.startsWith('sign') ? 'author' : 'reviewer';
+            return `${kind}-${signer.user_id}`;
+        };
+        // A signer card can omit coordinates. Keep the saved draft placements
+        // when publishing from the draft confirmation or notification form.
+        const sourceSigners = currentSigners?.length && currentSigners.every((signer) => signer.x_pos != null)
+            ? currentSigners : (draft.signers || []);
+        const placedSigners = sourceSigners.map((signer) => {
+            const placement = draft.placements?.[placementKey(signer)];
+            if (!placement) return signer;
+            return {
+                ...signer,
+                x_pos: placement.xPct,
+                y_pos: placement.yPct,
+                page_number: placement.pageNumber || 1,
+                box_width_px: placement.widthPx || SIGNATURE_BOX_WIDTH_PX,
+                box_height_px: placement.heightPx || SIGNATURE_BOX_HEIGHT_PX,
+            };
+        });
+        const authorSigner = placedSigners.find(
+            (signer) => String(signer.user_id) === authorId &&
+                (String(signer.role_name || signer.role || '').toLowerCase().includes('author') ||
+                    String(signer.role_name || signer.role || '').toLowerCase().includes('sign'))
+        );
+
+        const preparedDraftSigners = placedSigners.map((signer) => {
+            if (!authorSignRequired ||
+                String(signer.user_id) !== authorId ||
+                !(String(signer.role_name || signer.role || '').toLowerCase().includes('author') ||
+                    String(signer.role_name || signer.role || '').toLowerCase().includes('sign'))) {
+                return signer;
+            }
+            if (!authorSignature) {
+                return { ...signer, status: 'PENDING', signature_data: null, signed_at: null };
+            }
+            return {
+                ...signer,
+                status: 'SIGNED',
+                signature_data: authorSignature,
+                signed_at: new Date().toISOString(),
+            };
+        });
+
+        createPayload.signers = preparedDraftSigners;
+        if (authorSignRequired && authorSigner) {
+            createPayload.author_sign_required = true;
+        }
         const notification = draft.notification || legacyNotification || {
             to: [],
             cc: legacyCc || [],
@@ -419,30 +775,44 @@ export const docService = {
 
         const created = await this.getDocumentById(result.doc_id);
         const createdSigners = Array.isArray(created?.signers) ? created.signers : [];
-        if (createdSigners.length > 0) {
+        if (createdSigners.length > 0 || preparedDraftSigners.length > 0) {
             const getPlacementKey = (signer) => {
                 const role = String(signer.role_name || signer.role || '').toLowerCase();
                 const roleKey = role.startsWith('approv')
                     ? 'approver'
-                    : role.startsWith('sign')
-                        ? 'signer'
+                    : role.startsWith('author') || role.startsWith('sign')
+                        ? 'author'
                         : 'reviewer';
                 return `${roleKey}-${signer.user_id}`;
             };
-            const placementsByKey = new Map((currentSigners || draft.signers).map((signer) => {
+            const placementsByKey = new Map(preparedDraftSigners.map((signer) => {
                 const key = getPlacementKey(signer);
                 return [key, {
                     xPct: signer.x_pos,
                     yPct: signer.y_pos,
                     pageNumber: signer.page_number || 1,
+                    widthPx: signer.box_width_px || SIGNATURE_BOX_WIDTH_PX,
+                    heightPx: signer.box_height_px || SIGNATURE_BOX_HEIGHT_PX,
                 }];
             }));
-            const positioned = createdSigners.map((signer) => {
+            const positioned = preparedDraftSigners.map((signer) => {
                 const key = getPlacementKey(signer);
                 const placement = placementsByKey.get(key) || draft.placements?.[key];
+                const preparedSigner = placementsByKey.has(key)
+                    ? preparedDraftSigners.find((item) => getPlacementKey(item) === key)
+                    : null;
+                const serverSigner = createdSigners.find((item) => String(item.user_id) === String(signer.user_id));
+                const merged = { ...serverSigner, ...signer, ...preparedSigner };
                 return placement
-                    ? { ...signer, x_pos: placement.xPct, y_pos: placement.yPct, page_number: placement.pageNumber || 1 }
-                    : signer;
+                    ? {
+                        ...merged,
+                        x_pos: placement.xPct,
+                        y_pos: placement.yPct,
+                        page_number: placement.pageNumber || 1,
+                        box_width_px: placement.widthPx || SIGNATURE_BOX_WIDTH_PX,
+                        box_height_px: placement.heightPx || SIGNATURE_BOX_HEIGHT_PX,
+                    }
+                    : merged;
             });
             await this.saveSignerPositions(result.doc_id, positioned);
         }
@@ -451,11 +821,30 @@ export const docService = {
             action: 'APPROVE',
             performer_id: draft.createPayload.author_id,
             notes: '',
-            metadata: {},
+            metadata: authorSignRequired && authorSignature
+                ? { signature_image: authorSignature }
+                : {},
             ...(shouldNotify ? { notification: normalizedNotification } : {}),
         });
         if (transition?.success === false) {
             throw new Error(transition.error || 'The document was created but could not be published.');
+        }
+
+        if (authorSignRequired && authorSignature) {
+            const published = await this.getDocumentById(result.doc_id);
+            const publishedSigners = Array.isArray(published?.signers) ? published.signers : [];
+            const signedAuthorIndex = preparedDraftSigners.findIndex(
+                (signer) => String(signer.user_id) === authorId &&
+                    (String(signer.role_name || signer.role || '').toLowerCase().includes('author') ||
+                        String(signer.role_name || signer.role || '').toLowerCase().includes('sign'))
+            );
+            if (signedAuthorIndex >= 0) {
+                const mergedPublishedSigners = preparedDraftSigners.map((signer) => {
+                    const serverSigner = publishedSigners.find((item) => String(item.user_id) === String(signer.user_id));
+                    return { ...serverSigner, ...signer };
+                });
+                await this.saveSignerPositions(result.doc_id, mergedPublishedSigners);
+            }
         }
         if (draft.file) {
             await draftService.delete(id);
@@ -465,9 +854,22 @@ export const docService = {
                 is_local_draft: false,
                 is_local_source_cache: true,
                 published_doc_id: result.doc_id,
+                signers: preparedDraftSigners,
+                status: 'PENDING_REVIEW',
+                current_stage_id: 2,
             });
         } else {
             await draftService.delete(id);
+            await draftService.save({
+                ...draft,
+                doc_id: result.doc_id,
+                is_local_draft: false,
+                is_local_source_cache: true,
+                published_doc_id: result.doc_id,
+                signers: preparedDraftSigners,
+                status: 'PENDING_REVIEW',
+                current_stage_id: 2,
+            });
         }
         return { ...result, notificationRequested: shouldNotify };
     },

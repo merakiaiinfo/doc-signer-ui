@@ -12,6 +12,21 @@ import { getUserRoles, hasRole } from '../utils/userRoles';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DOCUMENT_REFRESH_INTERVAL_MS = 30 * 1000;
+const RETURNED_STATUSES = new Set(['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR']);
+
+const isReturnedDocument = (doc) =>
+    RETURNED_STATUSES.has(String(doc.status || '').toUpperCase());
+
+const latestStageEntryTime = (doc, stage) => {
+    const logs = Array.isArray(doc.audit_log) ? doc.audit_log : [];
+    const times = logs.filter((log) => {
+        const action = String(log.action_taken || log.action || '').toUpperCase();
+        return Number(log.to_stage) === stage && Number(log.from_stage) !== stage &&
+            ['APPROVE', 'APPROVED', 'SUBMITTED', 'RESUBMIT', 'RESUBMITTED', 'PUBLISH', 'PUBLISHED'].includes(action);
+    }).map((log) => new Date(log.created_at || log.timestamp || '').getTime())
+        .filter(Number.isFinite);
+    return times.length ? Math.max(...times) : null;
+};
 
 const STAT_DEFS = [
     { key: 'draft', label: 'Draft', dotClass: 'bg-slate-300' },
@@ -26,7 +41,7 @@ const HomeView = ({ currentUser }) => {
     const hasApproverRole = userRoles.includes('Approver');
     const isAdmin = userRoles.includes('Admin');
     const canUpload = hasAuthorRole || isAdmin;
-    const canSeePendingWork = hasReviewerRole || hasApproverRole;
+    const canSeePendingWork = hasReviewerRole || hasApproverRole || hasAuthorRole || isAdmin;
     const actionLabel = isAdmin
         ? 'Active workflows'
         : hasAuthorRole && (hasReviewerRole || hasApproverRole)
@@ -102,6 +117,18 @@ const HomeView = ({ currentUser }) => {
         const expectedRoleByStage = { 2: 'reviewer', 3: 'approver' };
         return documents
             .flatMap((doc) => {
+                if (isReturnedDocument(doc)) {
+                    if (!isCurrentUser(doc.author_id)) return [];
+                    const updatedAt = doc.updated_at || doc.created_at;
+                    const updatedTime = new Date(updatedAt || '').getTime();
+                    return [{
+                        ...doc,
+                        pendingRole: 'Returned',
+                        pendingTimestamp: Number.isFinite(updatedTime) ? updatedTime : 0,
+                        pendingTimeLabel: 'Returned',
+                    }];
+                }
+
                 const stage = Number(doc.current_stage_id);
                 const expectedRole = expectedRoleByStage[stage];
                 if (!expectedRole || doc.status === 'DRAFT' || doc.status === 'CLOSED') return [];
@@ -122,14 +149,15 @@ const HomeView = ({ currentUser }) => {
                     if (!isAssignedToCurrentUser(assignedUser)) return [];
                 }
 
-                const assignedAt = signer?.assigned_at || signer?.created_at || doc.stage_updated_at;
-                const updatedAt = assignedAt || doc.updated_at || doc.created_at;
-                const updatedTime = new Date(updatedAt || '').getTime();
+                const stageEntryTime = latestStageEntryTime(doc, stage);
+                const assignedAt = doc.stage_updated_at || signer?.assigned_at;
+                const updatedAt = assignedAt || doc.updated_at || signer?.created_at || doc.created_at;
+                const updatedTime = stageEntryTime ?? new Date(updatedAt || '').getTime();
                 return [{
                     ...doc,
                     pendingRole: expectedRole,
                     pendingTimestamp: Number.isFinite(updatedTime) ? updatedTime : 0,
-                    pendingTimeLabel: assignedAt ? 'Assigned' : doc.updated_at ? 'Updated' : 'Created',
+                    pendingTimeLabel: stageEntryTime != null || assignedAt ? 'Assigned' : doc.updated_at ? 'Updated' : 'Created',
                 }];
             })
             .sort((a, b) => b.pendingTimestamp - a.pendingTimestamp);
@@ -150,15 +178,18 @@ const HomeView = ({ currentUser }) => {
         const ownedPending = hasAuthorRole
             ? documents.filter((doc) =>
                 isCurrentUser(doc.author_id) &&
-                [2, 3].includes(Number(doc.current_stage_id)) &&
-                doc.status !== 'CLOSED'
+                (isReturnedDocument(doc) ||
+                    ([2, 3].includes(Number(doc.current_stage_id)) &&
+                        doc.status !== 'DRAFT' &&
+                        doc.status !== 'CLOSED'))
             )
             : [];
         const pendingAction = isAdmin
             ? documents.filter((doc) =>
-                [2, 3].includes(Number(doc.current_stage_id)) &&
-                doc.status !== 'DRAFT' &&
-                doc.status !== 'CLOSED'
+                (isReturnedDocument(doc) && isCurrentUser(doc.author_id)) ||
+                    ([2, 3].includes(Number(doc.current_stage_id)) &&
+                        doc.status !== 'DRAFT' &&
+                        doc.status !== 'CLOSED')
             ).length
             : new Set([...allPendingWork, ...ownedPending].map((doc) => String(doc.doc_id))).size;
         const signed = recent.filter((doc) => {
@@ -311,7 +342,9 @@ const HomeView = ({ currentUser }) => {
                             <div>
                                 <h2 className="text-base font-bold text-slate-800">Latest work waiting for you</h2>
                                 <p className="mt-1 text-xs text-slate-500">
-                                    {hasReviewerRole && hasApproverRole
+                                    {hasAuthorRole
+                                        ? 'Returned documents and workflow tasks needing your attention appear here.'
+                                        : hasReviewerRole && hasApproverRole
                                         ? 'Your newest review and approval tasks appear here.'
                                         : hasApproverRole
                                             ? 'Your newest approval tasks appear here.'
@@ -340,7 +373,7 @@ const HomeView = ({ currentUser }) => {
                                                 {doc.pendingRole} · Stage {doc.current_stage_id === undefined ? '' : Number(doc.current_stage_id)}
                                             </span>
                                         </span>
-                                        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-slate-500" title={doc.updated_at || doc.created_at}>
+                                        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-slate-500" title={doc.pendingTimestamp ? new Date(doc.pendingTimestamp).toLocaleString() : 'Time unavailable'}>
                                             <Clock size={13} />
                                             {doc.pendingTimeLabel} {formatPendingTime(doc.pendingTimestamp)}
                                         </span>
@@ -351,7 +384,11 @@ const HomeView = ({ currentUser }) => {
                         ) : (
                             <div className="px-6 py-10 text-center">
                                 <p className="text-sm font-semibold text-slate-600">You’re all caught up</p>
-                                <p className="mt-1 text-xs text-slate-400">New documents waiting for your review or approval will show here.</p>
+                                <p className="mt-1 text-xs text-slate-400">
+                                    {hasAuthorRole
+                                        ? 'Returned documents and workflow tasks needing your attention will show here.'
+                                        : 'New documents waiting for your review or approval will show here.'}
+                                </p>
                             </div>
                         )}
                     </section>

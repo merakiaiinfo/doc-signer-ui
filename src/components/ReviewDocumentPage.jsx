@@ -35,7 +35,9 @@ const DocxPage = ({ page, pageNumber, pageCount, scale, renderOverlay }) => {
                 <div ref={attachDocxPage} className="h-full w-full overflow-hidden" />
             </div>
 
-            <div className="absolute inset-0 z-10">{renderOverlay?.(pageNumber)}</div>
+            <div className="absolute inset-0 z-10">
+                {renderOverlay?.(pageNumber, page.pageSize)}
+            </div>
 
             <span className="pointer-events-none absolute bottom-2 right-2 z-30 rounded bg-slate-900/60 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-sm">
                 Page {pageNumber} of {pageCount}
@@ -65,7 +67,9 @@ const PdfPage = ({ page, pageNumber, pageCount, scale, renderOverlay }) => {
                     className="block h-full w-full object-fill"
                 />
             </div>
-            <div className="absolute inset-0 z-10">{renderOverlay?.(pageNumber)}</div>
+            <div className="absolute inset-0 z-10">
+                {renderOverlay?.(pageNumber, page.pageSize)}
+            </div>
             <span className="pointer-events-none absolute bottom-2 right-2 z-30 rounded bg-slate-900/60 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-sm">
                 Page {pageNumber} of {pageCount}
             </span>
@@ -87,6 +91,7 @@ const ReviewDocumentPage = ({
     renderOverlay,
     documentTitle = 'Document',
     transactionReference = '',
+    onTextSelection,
 }) => {
     const docx = useDocxPage(sourceStatus === 'ready' && isDocxFile(file) ? file : null);
     const pdf = usePdfPage(sourceStatus === 'ready' && isPdfFile(file) ? file : null);
@@ -188,8 +193,33 @@ const ReviewDocumentPage = ({
             ? { label: hasGoogleDocsPreview ? 'Google Docs preview' : 'Archived preview', className: 'bg-amber-50 text-amber-700 border-amber-200' }
             : { label: 'Preparing pages', className: 'bg-slate-100 text-slate-500 border-slate-200' };
 
+    const handleTextSelection = (event) => {
+        if (!onTextSelection) return;
+        const selection = window.getSelection();
+        const selectedText = selection?.toString().trim();
+        if (!selectedText) return;
+
+        const pageNode =
+            event.target.closest('[data-docx-review-page], [data-pdf-review-page]');
+        const pageNumber = pageNode
+            ? Number(
+                pageNode.dataset.docxReviewPage ||
+                pageNode.dataset.pdfReviewPage
+            )
+            : 1;
+
+        onTextSelection({
+            text: selectedText,
+            pageNumber: Number.isFinite(pageNumber) ? pageNumber : 1,
+        });
+    };
+
     return (
-        <div className={cn('flex w-full max-w-4xl shrink-0 flex-col gap-3', className)}>
+        <div
+            className={cn('flex w-full max-w-4xl shrink-0 flex-col gap-3', className)}
+            onMouseUp={handleTextSelection}
+            onTouchEnd={handleTextSelection}
+        >
             <div
                 className="w-full border border-slate-300 bg-white px-10 py-8 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.28)] md:px-14 md:py-10"
                 data-theme-surface="document"
@@ -291,7 +321,9 @@ const ReviewDocumentPage = ({
                             </div>
                         )}
 
-                        <div className="absolute inset-0 z-10">{renderOverlay?.(1)}</div>
+                        <div className="absolute inset-0 z-10">
+                            {renderOverlay?.(1, { width: 816, height: 1056 })}
+                        </div>
 
                         <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/95 px-2 py-1 text-[9px] font-bold text-amber-700 shadow-sm">
                             <AlertTriangle size={11} className="shrink-0" />

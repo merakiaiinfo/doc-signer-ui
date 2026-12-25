@@ -10,5 +10,5 @@ export const SIGNER_COLORS = [
     '#4F46E5', // indigo
 ];
 
-export const SIGNATURE_BOX_WIDTH_PX = 120;
-export const SIGNATURE_BOX_HEIGHT_PX = 40;
+export const SIGNATURE_BOX_WIDTH_PX = 150;
+export const SIGNATURE_BOX_HEIGHT_PX = 50;

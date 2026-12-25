@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Filter, Eye, Pencil, MoreVertical, Trash2, Download, ChevronRight, Upload, FileText, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
+import { Search, Filter, Eye, Pencil, MoreVertical, Trash2, Download, ChevronRight, Upload, FileText, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
 import { StatusBadge } from '../components/CommonUI';
 import { docService } from '../services/docService';
 import { useNavigate } from 'react-router-dom';
@@ -15,10 +15,17 @@ const DocumentsListView = ({ currentUser }) => {
     const [filteredDocs, setFilteredDocs] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [draftViewId, setDraftViewId] = useState(null);
+    const [draftViewMode, setDraftViewMode] = useState('view');
     const [searchTerm, setSearchTerm] = useState('');
     const [activeTab, setActiveTab] = useState('all'); // all, pending, completed, archived
     const [openMenuDocId, setOpenMenuDocId] = useState(null);
     const [actionMenuAnchor, setActionMenuAnchor] = useState(null);
+    const [deletingPendingAssignmentId, setDeletingPendingAssignmentId] = useState(null);
+    const [renameDocument, setRenameDocument] = useState(null);
+    const [renameTitle, setRenameTitle] = useState('');
+    const [renameError, setRenameError] = useState('');
+    const [renaming, setRenaming] = useState(false);
     const actionMenuRef = useRef(null);
     const [actionMenuPosition, setActionMenuPosition] = useState(null);
     const navigate = useNavigate();
@@ -27,6 +34,37 @@ const DocumentsListView = ({ currentUser }) => {
         setOpenMenuDocId(null);
         setActionMenuAnchor(null);
         setActionMenuPosition(null);
+    };
+
+    const openRename = (doc) => {
+        closeActionMenu();
+        setRenameDocument(doc);
+        setRenameTitle(doc.title || '');
+        setRenameError('');
+    };
+
+    const saveRename = async (event) => {
+        event.preventDefault();
+        const title = renameTitle.trim();
+        if (!title) {
+            setRenameError('Enter a document title.');
+            return;
+        }
+        if (!renameDocument || title === renameDocument.title) return;
+        setRenaming(true);
+        setRenameError('');
+        try {
+            await docService.updateReturnedDocument(renameDocument.doc_id, { title, resubmit: false });
+            const updateTitle = (doc) => String(doc.doc_id) === String(renameDocument.doc_id)
+                ? { ...doc, title } : doc;
+            setDocuments((items) => items.map(updateTitle));
+            setFilteredDocs((items) => items.map(updateTitle));
+            setRenameDocument(null);
+        } catch (error) {
+            setRenameError(error.message || 'Could not rename the document.');
+        } finally {
+            setRenaming(false);
+        }
     };
 
     const updateActionMenuPosition = () => {
@@ -49,7 +87,7 @@ const DocumentsListView = ({ currentUser }) => {
     const fetchDocs = async () => {
         setLoading(true);
         try {
-            const data = await docService.getDocuments();
+            const data = await docService.getHomeDocuments();
             const list = Array.isArray(data) ? data : [];
             setDocuments(list);
             setFilteredDocs(list);
@@ -97,12 +135,108 @@ const DocumentsListView = ({ currentUser }) => {
         if (openMenuDocId !== null) updateActionMenuPosition();
     }, [openMenuDocId, actionMenuAnchor, documents]);
 
+    const isDocumentAuthor = (doc) =>
+        String(doc.author_id) === String(currentUser.user_id);
+
     const canManageDraft = (doc) =>
         canCreate &&
         doc.status === 'DRAFT' &&
-        String(doc.author_id) === String(currentUser.user_id);
+        isDocumentAuthor(doc);
 
     const isCompleted = (doc) => doc.current_stage_id === 4 || doc.status === 'CLOSED';
+    const isReturned = (doc) =>
+        ['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR'].includes(
+            String(doc.status || '').toUpperCase()
+        );
+
+    const getSignerRegistryDetails = (doc) => {
+        const signers = Array.isArray(doc.signers) ? doc.signers : [];
+        const stage = Number(doc.current_stage_id);
+        const stageSigners = signers.filter((signer) => {
+            if (stage === 1) {
+                return ['author', 'signer'].some((role) =>
+                    String(signer.role_name || signer.role || '').toLowerCase().includes(role)
+                );
+            }
+            if (stage === 2) {
+                return String(signer.role_name || signer.role || '').toLowerCase().includes('review');
+            }
+            if (stage === 3) {
+                return String(signer.role_name || signer.role || '').toLowerCase().includes('approv');
+            }
+            return stage === 4;
+        });
+        const completedSigners = stageSigners.filter((signer) =>
+            ['SIGNED', 'APPROVED', 'COMPLETED', 'DONE'].includes(
+                String(signer.status || '').toUpperCase()
+            )
+        );
+        const pendingSigners = stageSigners.filter((signer) =>
+            !['SIGNED', 'APPROVED', 'COMPLETED', 'DONE'].includes(
+                String(signer.status || '').toUpperCase()
+            )
+        );
+
+        return { completedSigners, pendingSigners };
+    };
+
+    const getSignerName = (signer) =>
+        signer.full_name || signer.name || signer.email || `User ${signer.user_id}`;
+
+    const getSignerAssignmentId = (signer) =>
+        signer?.signer_assignment_id ??
+        signer?.signerAssignmentId ??
+        signer?.assignment_id ??
+        signer?.signer_id ??
+        signer?.id;
+
+    const getReturnedReviewerName = (doc) => {
+        const signers = Array.isArray(doc.signers) ? doc.signers : [];
+        const reviewer = signers.find((signer) =>
+            String(signer.role_name || signer.role || '').toLowerCase().includes('review')
+        );
+        const auditLogs = Array.isArray(doc.audit_log) ? doc.audit_log : [];
+        const returnLog = [...auditLogs].reverse().find((log) =>
+            ['RETURN', 'RETURNED', 'RETURNED_FOR_FIX', 'RETURN_TO_AUTHOR'].includes(
+                String(log.action_taken || log.action || '').toUpperCase()
+            )
+        );
+        const performerId = returnLog?.performer_id ?? returnLog?.user_id ??
+            returnLog?.performer_user_id ?? returnLog?.by;
+        const returner = performerId == null
+            ? null
+            : signers.find((signer) => String(signer.user_id) === String(performerId));
+
+        const reviewerName = returner || reviewer;
+        return returnLog?.performer_name || (reviewerName ? getSignerName(reviewerName) : '');
+    };
+
+    const renderPendingSignerBadges = (signers) => signers.map((signer, index) => (
+        <span
+            key={`${signer.user_id ?? signer.email ?? index}-${index}`}
+            title={getSignerName(signer)}
+            className="inline-flex max-w-full items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[9px] font-semibold text-amber-700"
+        >
+            <span className="h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+            <span className="truncate">Pending: {getSignerName(signer)}</span>
+        </span>
+    ));
+
+    const renderReturnedBadge = (reviewerName) => {
+        const label = reviewerName ? `Return: ${reviewerName}` : 'Returned';
+        return (
+            <span
+                title={label}
+                className="inline-flex max-w-full items-center gap-1 rounded border border-[#D32F2F]/20 bg-[#D32F2F]/10 px-2.5 py-1 text-[9px] font-semibold text-[#D32F2F]"
+            >
+                <span className="h-1 w-1 shrink-0 rounded-full bg-[#D32F2F]" />
+                <span className="truncate">{label}</span>
+            </span>
+        );
+    };
+
+    const shouldShowRegistryBadge = (doc) =>
+        doc.status === 'DRAFT' || doc.status === 'CLOSED' || isReturned(doc);
 
     const downloadDocument = async (doc) => {
         closeActionMenu();
@@ -123,6 +257,37 @@ const DocumentsListView = ({ currentUser }) => {
         } catch (err) {
             console.error('Failed to delete document', err);
             window.alert(`Could not delete "${doc.title}". ${err.message}`);
+        }
+    };
+
+    const deletePendingSignerAssignment = async (doc) => {
+        const pendingSigner = getSignerRegistryDetails(doc).pendingSigners[0];
+        const signerAssignmentId = getSignerAssignmentId(pendingSigner);
+        if (signerAssignmentId == null) return;
+
+        const signerName = pendingSigner ? getSignerName(pendingSigner) : 'pending signer';
+        if (!window.confirm(`Remove pending assignment for ${signerName}?`)) return;
+
+        closeActionMenu();
+        setDeletingPendingAssignmentId(signerAssignmentId);
+        try {
+            await docService.deleteSignerAssignment(doc.doc_id, signerAssignmentId, pendingSigner.user_id);
+            const updated = await docService.getDocumentById(doc.doc_id, { hydrateSignatures: false });
+            if (Array.isArray(updated.signers) && updated.signers.some((signer) =>
+                String(signer.user_id) === String(pendingSigner.user_id)
+            )) {
+                throw new Error('The server still lists this signer. The removal has not been reflected in the document.');
+            }
+            const replaceDocument = (items) => items.map((item) =>
+                String(item.doc_id) === String(doc.doc_id) ? { ...item, ...updated } : item
+            );
+            setDocuments(replaceDocument);
+            setFilteredDocs(replaceDocument);
+        } catch (err) {
+            console.error('Failed to remove pending signer assignment', err);
+            window.alert(`Could not remove the pending assignment. ${err.message}`);
+        } finally {
+            setDeletingPendingAssignmentId(null);
         }
     };
 
@@ -159,12 +324,33 @@ const DocumentsListView = ({ currentUser }) => {
                         role="menuitem"
                         onClick={() => {
                             closeActionMenu();
-                            navigate(`/documents/${doc.doc_id}`);
+                            if (doc.status === 'DRAFT' && canManageDraft(doc)) {
+                                setDraftViewId(doc.doc_id);
+                                setDraftViewMode('view');
+                                setIsModalOpen(true);
+                            } else {
+                                navigate(`/documents/${doc.doc_id}`);
+                            }
                         }}
                         className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                         <Eye size={14} /> View
                     </button>
+                    {canManageDraft(doc) && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                closeActionMenu();
+                                setDraftViewId(doc.doc_id);
+                                setDraftViewMode('edit');
+                                setIsModalOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                            <Pencil size={14} /> Edit
+                        </button>
+                    )}
                     {isCompleted(doc) && (
                         <button
                             type="button"
@@ -175,28 +361,63 @@ const DocumentsListView = ({ currentUser }) => {
                             <Download size={14} /> Download
                         </button>
                     )}
-                    {canManageDraft(doc) && (
+                    {!isCompleted(doc) && doc.status !== 'DRAFT' && isDocumentAuthor(doc) && (
                         <>
                             <button
                                 type="button"
                                 role="menuitem"
                                 onClick={() => {
                                     closeActionMenu();
-                                    navigate(`/documents/${doc.doc_id}`);
+                                    window.alert(`Email reminder for "${doc.title}" is coming soon.`);
                                 }}
                                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
-                                <Pencil size={14} /> Edit
+                                <Mail size={14} /> Email reminder
                             </button>
                             <button
                                 type="button"
                                 role="menuitem"
-                                onClick={() => deleteDraft(doc)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                                onClick={() => openRename(doc)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
-                                <Trash2 size={14} /> Delete
+                                <Pencil size={14} /> Rename
                             </button>
+                            {getSignerAssignmentId(
+                                getSignerRegistryDetails(doc).pendingSigners[0]
+                            ) != null ? (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => deletePendingSignerAssignment(doc)}
+                                    disabled={deletingPendingAssignmentId != null}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Trash2 size={14} />
+                                    {deletingPendingAssignmentId != null
+                                        ? 'Removing pending...'
+                                        : 'Delete pending'}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    disabled
+                                    className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-300"
+                                >
+                                    <Trash2 size={14} /> Delete pending
+                                </button>
+                            )}
                         </>
+                    )}
+                    {canManageDraft(doc) && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => deleteDraft(doc)}
+                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                        >
+                            <Trash2 size={14} /> Delete
+                        </button>
                     )}
                 </div>,
                 document.body
@@ -270,9 +491,38 @@ const DocumentsListView = ({ currentUser }) => {
 
     return (
         <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFC]">
+            {renameDocument && createPortal(
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4">
+                    <form role="dialog" aria-modal="true" aria-labelledby="rename-document-title" onSubmit={saveRename}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape' && !renaming) setRenameDocument(null);
+                        }}
+                        className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
+                        <h2 id="rename-document-title" className="text-base font-bold text-slate-800">Rename document</h2>
+                        <label htmlFor="rename-document-input" className="mt-4 block text-xs font-semibold text-slate-600">Document title</label>
+                        <input id="rename-document-input" autoFocus value={renameTitle} disabled={renaming}
+                            onFocus={(event) => event.target.select()}
+                            onChange={(event) => { setRenameTitle(event.target.value); setRenameError(''); }}
+                            className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                        {renameError && <p role="alert" className="mt-2 text-xs text-red-600">{renameError}</p>}
+                        <div className="mt-5 flex justify-end gap-2">
+                            <button type="button" disabled={renaming} onClick={() => setRenameDocument(null)} className="btn-secondary h-10 text-xs">Cancel</button>
+                            <button type="submit" disabled={renaming || !renameTitle.trim() || renameTitle.trim() === renameDocument.title}
+                                className="btn-primary h-10 text-xs disabled:opacity-50">{renaming ? 'Saving...' : 'Save title'}</button>
+                        </div>
+                    </form>
+                </div>,
+                document.body
+            )}
             <UploadModal
                 isOpen={isModalOpen}
-                onClose={() => setIsModalOpen(false)}
+                initialDraftId={draftViewId}
+                initialDraftMode={draftViewMode}
+                onClose={() => {
+                    setIsModalOpen(false);
+                    setDraftViewId(null);
+                    setDraftViewMode('view');
+                }}
                 onRefresh={fetchDocs}
             />
 
@@ -373,6 +623,10 @@ const DocumentsListView = ({ currentUser }) => {
                                     {filteredDocs.map((doc) => {
                                         const stageLabels = ['Prepare', 'Review', 'Approval', 'Sealed'];
                                         const currentStageLabel = stageLabels[doc.current_stage_id - 1] || 'Draft';
+                                        const registryDetails = getSignerRegistryDetails(doc);
+                                        const returnedReviewerName = isReturned(doc)
+                                            ? getReturnedReviewerName(doc)
+                                            : '';
                                         
                                         return (
                                             <tr key={doc.doc_id} className="hover:bg-slate-50/20 transition-all group">
@@ -409,7 +663,25 @@ const DocumentsListView = ({ currentUser }) => {
                                                     </div>
                                                 </td>
                                                 <td className="px-6 py-4.5">
-                                                    <StatusBadge status={doc.status} />
+                                                    {isReturned(doc)
+                                                        ? renderReturnedBadge(returnedReviewerName)
+                                                        : shouldShowRegistryBadge(doc) && <StatusBadge status={doc.status} />}
+                                                    {!isCompleted(doc) && !isReturned(doc) && registryDetails.completedSigners.length > 0 && (
+                                                        <div
+                                                            className="mt-2 max-w-[180px] truncate text-[9px] font-semibold text-emerald-700"
+                                                            title={registryDetails.completedSigners.map(getSignerName).join(', ')}
+                                                        >
+                                                            Completed: {registryDetails.completedSigners.map(getSignerName).join(', ')}
+                                                        </div>
+                                                    )}
+                                                    {!isCompleted(doc) && !isReturned(doc) && registryDetails.pendingSigners.length > 0 && (
+                                                        <div
+                                                            className="mt-1 flex max-w-[190px] flex-wrap gap-1"
+                                                            title={registryDetails.pendingSigners.map(getSignerName).join(', ')}
+                                                        >
+                                                            {renderPendingSignerBadges(registryDetails.pendingSigners)}
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="px-6 py-4.5">
                                                     <div className="text-slate-700 font-semibold text-xs">{doc.department}</div>
@@ -435,10 +707,22 @@ const DocumentsListView = ({ currentUser }) => {
                         {filteredDocs.map((doc) => {
                             const stageLabels = ['Prepare', 'Review', 'Approval', 'Sealed'];
                             const currentStageLabel = stageLabels[doc.current_stage_id - 1] || 'Draft';
+                            const registryDetails = getSignerRegistryDetails(doc);
+                            const returnedReviewerName = isReturned(doc)
+                                ? getReturnedReviewerName(doc)
+                                : '';
                             return (
                                 <div 
                                     key={doc.doc_id} 
-                                    onClick={() => navigate(`/documents/${doc.doc_id}`)}
+                                    onClick={() => {
+                                        if (doc.status === 'DRAFT' && canManageDraft(doc)) {
+                                            setDraftViewId(doc.doc_id);
+                                            setDraftViewMode('view');
+                                            setIsModalOpen(true);
+                                        } else {
+                                            navigate(`/documents/${doc.doc_id}`);
+                                        }
+                                    }}
                                     className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm space-y-4 hover:border-slate-200 transition-all cursor-pointer"
                                 >
                                     <div className="flex justify-between items-start gap-3">
@@ -449,9 +733,13 @@ const DocumentsListView = ({ currentUser }) => {
                                                 <span>ID: {doc.doc_id}</span>
                                             </div>
                                         </div>
-                                        <div className="flex items-center gap-2">
-                                            <StatusBadge status={doc.status} />
-                                            {renderActionMenu(doc)}
+                                        <div className="flex flex-col items-end gap-1">
+                                            <div className="flex items-center gap-2">
+                                                {isReturned(doc)
+                                                    ? renderReturnedBadge(returnedReviewerName)
+                                                    : shouldShowRegistryBadge(doc) && <StatusBadge status={doc.status} />}
+                                                {renderActionMenu(doc)}
+                                            </div>
                                         </div>
                                     </div>
                                     <div className="grid grid-cols-2 gap-4 text-[10px] border-t border-slate-50 pt-3">
@@ -464,6 +752,20 @@ const DocumentsListView = ({ currentUser }) => {
                                             <p className="text-slate-600 font-semibold mt-0.5 truncate max-w-[120px]">{doc.department} / {doc.author_name}</p>
                                         </div>
                                     </div>
+                                    {!isCompleted(doc) && !isReturned(doc) && (registryDetails.completedSigners.length > 0 || registryDetails.pendingSigners.length > 0) && (
+                                        <div className="space-y-1 border-t border-slate-50 pt-3 text-[9px]">
+                                            {registryDetails.completedSigners.length > 0 && (
+                                                <p className="font-semibold text-emerald-700">
+                                                    Completed: {registryDetails.completedSigners.map(getSignerName).join(', ')}
+                                                </p>
+                                            )}
+                                            {registryDetails.pendingSigners.length > 0 && (
+                                                <div className="flex flex-wrap gap-1">
+                                                    {renderPendingSignerBadges(registryDetails.pendingSigners)}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}
