@@ -2,6 +2,7 @@ import { MOCK_DOCUMENTS, MOCK_ANALYTICS, MOCK_BOTTLENECKS } from '../mock/mockDa
 import { draftService } from './draftService';
 import { appendAuditLogPage } from '../utils/auditPdf';
 import { SIGNATURE_BOX_HEIGHT_PX, SIGNATURE_BOX_WIDTH_PX } from '../utils/signerColors';
+import * as mammoth from 'mammoth';
 
 const USE_MOCK = false; // Easily switch to false when backend is ready
 const API_BASE_URL = '/api';
@@ -80,17 +81,24 @@ export const docService = {
                 'Pragma': 'no-cache',
             }
         });
-        if (!response.ok) {
-            throw new Error(`Failed to load documents (${response.status})`);
-        }
-        const documents = await response.json();
-        const localDrafts = (await draftService.getAll())
-            .filter((draft) =>
-                draft.is_local_draft &&
-                String(draft.author_id) === String(userId)
-            );
-        return [...(Array.isArray(documents) ? documents : []), ...localDrafts];
-    },
+      
+        const data = await response.json().catch(() => null);
+
+if (!response.ok) {
+    throw new Error(data?.error || `Document list request failed (${response.status})`);
+}
+if (!Array.isArray(data)) {
+    throw new Error('Document list API returned an invalid response.');
+}
+
+const localDrafts = (await draftService.getAll()).filter(
+    (draft) =>
+        draft.is_local_draft &&
+        String(draft.author_id) === String(userId)
+);
+
+return [...data, ...localDrafts];
+},
 
     async getHomeDocuments() {
         const documents = await this.getDocuments();
@@ -133,8 +141,9 @@ export const docService = {
                 return document;
             }
         }));
-    },
 
+    },
+  
     // Create document (Using FormData for Actual File Upload)
     async createDocument(data) {
         if (USE_MOCK) return Promise.resolve({ success: true, doc_id: "DOC-NEW" });
@@ -348,13 +357,17 @@ export const docService = {
         const userId = localStorage.getItem('sim_user_id') || '4';
         const response = await fetch(`${API_BASE_URL}/documents/${id}`, {
             method: 'DELETE',
-            headers: { 'x-user-id': userId }
+            headers: { 'x-user-id': userId },
+            cache: 'no-store',
         });
         if (!response.ok) {
-            throw new Error(`Failed to delete document (${response.status})`);
-        }
-        if (localDraft?.is_local_source_cache) await draftService.delete(id);
-    },
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || `Failed to delete document (${response.status})`);
+}
+
+if (localDraft?.is_local_source_cache) {
+    await draftService.delete(id);
+},
 
     async deleteSignerAssignment(documentId, signerAssignmentId, signerUserId = null) {
         const userId = localStorage.getItem('sim_user_id') || '4';
@@ -534,11 +547,20 @@ export const docService = {
     async getDocumentPreview(id) {
         if (USE_MOCK) return null;
         const userId = localStorage.getItem('sim_user_id') || '4';
-        // Use the preview endpoint which returns proper content-type for inline viewing
         const response = await fetch(`${API_BASE_URL}/documents/${id}/preview?userId=${userId}`);
-        if (!response.ok) throw new Error('Preview failed');
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error || `Preview failed (${response.status})`);
+        }
         const blob = await response.blob();
-        return window.URL.createObjectURL(blob);
+        if (blob.type === 'application/pdf') {
+            return { type: 'pdf', url: window.URL.createObjectURL(blob) };
+        }
+        if (blob.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+            const result = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+            return { type: 'html', content: result.value };
+        }
+        throw new Error(`Unsupported preview file type: ${blob.type || 'unknown'}`);
     },
 
     // Fetch the original source file so .docx pages can be rendered client-side
@@ -886,6 +908,7 @@ export const docService = {
         return response.json();
     },
 
+
     async createUser(userData) {
         const userId = localStorage.getItem('sim_user_id') || '4';
         const response = await fetch(`${API_BASE_URL}/admin/users`, {
@@ -940,16 +963,11 @@ export const docService = {
             },
             body: JSON.stringify({ role_ids: roleIds }),
         });
-        if (!response.ok) {
-            let message = `Failed to update user roles (${response.status})`;
-            try {
-                const result = await response.json();
-                if (result.error) message = result.error;
-            } catch {
-                // Keep the HTTP status message when the server does not return JSON.
-            }
-            throw new Error(message);
-        }
+        const result = await response.json().catch(() => null);
+if (!response.ok) {
+    throw new Error(result?.error || `Failed to update user roles (${response.status})`);
+}
+return result;
     },
 
     async deleteUser(id) {
@@ -968,6 +986,7 @@ export const docService = {
             }
             throw new Error(message);
         }
+
     },
 
     async getDepartments() {

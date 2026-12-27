@@ -584,6 +584,36 @@ const AdminManagementView = () => {
                                 </tbody>
                             </table>
                         </div>
+                        {editingUser && (
+                            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" role="presentation">
+                                <section role="dialog" aria-modal="true" aria-labelledby="edit-user-roles-title" className="w-full max-w-md bg-white rounded-lg shadow-xl border border-slate-200">
+                                    <div className="px-5 py-4 border-b border-slate-100">
+                                        <h2 id="edit-user-roles-title" className="text-sm font-bold text-slate-800">Roles for {editingUser.full_name}</h2>
+                                    </div>
+                                    <div className="p-5 space-y-3">
+                                        {roles.map(role => (
+                                            <label key={role.role_id} className="flex items-center gap-3 text-sm text-slate-700">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedRoleIds.includes(role.role_id)}
+                                                    onChange={() => setSelectedRoleIds(current => current.includes(role.role_id)
+                                                        ? current.filter(id => id !== role.role_id)
+                                                        : [...current, role.role_id])}
+                                                    className="h-4 w-4 accent-primary"
+                                                />
+                                                <span>{role.role_name}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <div className="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
+                                        <button onClick={() => setEditingUser(null)} className="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 rounded">Cancel</button>
+                                        <button onClick={handleSaveRoles} disabled={savingRoles || selectedRoleIds.length === 0} className="px-3 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 disabled:opacity-50 rounded">
+                                            {savingRoles ? 'Saving...' : 'Save roles'}
+                                        </button>
+                                    </div>
+                                </section>
+                            </div>
+                        )}
                     </div>
                 )}
 

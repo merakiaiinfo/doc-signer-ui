@@ -53,9 +53,11 @@ const ALL_NAV = [
 const Sidebar = ({ currentUser, onLogout, theme, onToggleTheme }) => {
     const location = useLocation();
     const roles = getUserRoles(currentUser);
-    const allowed = new Set(roles.flatMap((role) => ROLE_NAV[role] || []));
-    const navItems = ALL_NAV.filter((item) => allowed.has(item.id));
-    const roleLabel = roles.map((role) => ROLE_BADGE[role]?.label || role).join(' · ');
+const allowed = new Set(roles.flatMap((role) => ROLE_NAV[role] || []));
+const navItems = ALL_NAV.filter((item) => allowed.has(item.id));
+const roleLabel =
+  roles.map((role) => ROLE_BADGE[role]?.label || role).join(" / ") ||
+  ROLE_BADGE.Author.label;
 
     // Hide sidebar on review screen
     if (location.pathname.match(/^\/documents\/[^/]+$/)) return null;
@@ -154,6 +156,10 @@ const App = () => {
             </Suspense>
         );
     }
+
+    const roles = currentUser.roles || [currentUser.role].filter(Boolean);
+    const canViewDashboard = roles.some(role => ['Admin', 'Approver'].includes(role));
+    const isAdmin = roles.includes('Admin');
 
     return (
         <Router>
