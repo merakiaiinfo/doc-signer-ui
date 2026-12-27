@@ -11,6 +11,7 @@ import {
     PieChart, Pie, Cell, AreaChart, Area, Legend
 } from 'recharts';
 import UploadModal from '../components/UploadModal';
+import { hasRole } from '../utils/userRoles';
 
 const DashboardView = () => {
     const [analytics, setAnalytics] = useState(null);
@@ -18,8 +19,7 @@ const DashboardView = () => {
     const [loading, setLoading] = useState(true);
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const currentUser = JSON.parse(localStorage.getItem('ds_current_user') || '{}');
-    const roles = currentUser?.roles || [currentUser?.role].filter(Boolean);
-    const canCreate = roles.some(role => ['Author', 'Admin'].includes(role));
+    const canCreate = hasRole(currentUser, 'Author') || hasRole(currentUser, 'Admin');
 
     const fetchData = async () => {
         setLoading(true);
