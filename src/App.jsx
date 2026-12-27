@@ -1,26 +1,37 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import {
-    LayoutDashboard, FileText, Settings, History, User, LogOut, Shield, ChevronDown, Edit3
+    LayoutDashboard, FileText, Settings, History, User, LogOut, Shield, ChevronDown, Edit3, Home
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-import LoginView from './views/LoginView';
-import DashboardView from './views/DashboardView';
-import DocumentsListView from './views/DocumentsListView';
-import DocumentReviewView from './views/DocumentReviewView';
-import AuditLogView from './views/AuditLogView';
-import AdminManagementView from './views/AdminManagementView';
+import { getUserRoles, hasRole } from './utils/userRoles';
+import ThemeToggle from './components/ThemeToggle';
+
+const LoginView = lazy(() => import('./views/LoginView'));
+const HomeView = lazy(() => import('./views/HomeView'));
+const DashboardView = lazy(() => import('./views/DashboardView'));
+const DocumentsListView = lazy(() => import('./views/DocumentsListView'));
+const DocumentReviewView = lazy(() => import('./views/DocumentReviewView'));
+const AuditLogView = lazy(() => import('./views/AuditLogView'));
+const AdminManagementView = lazy(() => import('./views/AdminManagementView'));
+const ProfileView = lazy(() => import('./views/ProfileView'));
 
 function cn(...inputs) { return twMerge(clsx(inputs)); }
 
+const PageLoading = () => (
+    <div className="flex min-h-screen flex-1 items-center justify-center text-sm font-medium text-slate-500">
+        Loading page...
+    </div>
+);
+
 // Role-permission map (mirrors DB)
 const ROLE_NAV = {
-    Author:   ['documents'],
-    Reviewer: ['documents'],
-    Approver: ['documents', 'dashboard'],
-    Admin:    ['dashboard', 'documents', 'audit-log', 'admin'],
+    Author:   ['home', 'documents', 'profile'],
+    Reviewer: ['home', 'documents', 'profile'],
+    Approver: ['home', 'documents', 'dashboard', 'profile'],
+    Admin:    ['home', 'documents', 'dashboard', 'audit-log', 'admin', 'profile'],
 };
 
 const ROLE_BADGE = {
@@ -31,21 +42,25 @@ const ROLE_BADGE = {
 };
 
 const ALL_NAV = [
-    { id: 'dashboard',   title: 'Executive Summary',  icon: LayoutDashboard, path: '/'         },
+    { id: 'home',        title: 'Home',               icon: Home,            path: '/'         },
     { id: 'documents',   title: 'My Documents',       icon: FileText,        path: '/documents' },
+    { id: 'profile',     title: 'Your Profile',       icon: User,            path: '/profile'   },
+    { id: 'dashboard',   title: 'Executive Summary',  icon: LayoutDashboard, path: '/dashboard' },
     { id: 'audit-log',   title: 'Audit Log',          icon: History,         path: '/audit-log' },
     { id: 'admin',       title: 'System Management',  icon: Settings,        path: '/admin'     },
 ];
 
-const Sidebar = ({ currentUser, onLogout }) => {
+const Sidebar = ({ currentUser, onLogout, theme, onToggleTheme }) => {
     const location = useLocation();
-    const roles = currentUser?.roles || [currentUser?.role].filter(Boolean);
-    const allowed = [...new Set(roles.flatMap(role => ROLE_NAV[role] || []))];
-    const navItems = ALL_NAV.filter(n => allowed.includes(n.id));
-    const roleLabel = roles.map(role => ROLE_BADGE[role]?.label || role).join(' / ') || ROLE_BADGE.Author.label;
+    const roles = getUserRoles(currentUser);
+const allowed = new Set(roles.flatMap((role) => ROLE_NAV[role] || []));
+const navItems = ALL_NAV.filter((item) => allowed.has(item.id));
+const roleLabel =
+  roles.map((role) => ROLE_BADGE[role]?.label || role).join(" / ") ||
+  ROLE_BADGE.Author.label;
 
     // Hide sidebar on review screen
-    if (location.pathname.match(/^\/documents\/\d+$/)) return null;
+    if (location.pathname.match(/^\/documents\/[^/]+$/)) return null;
 
     return (
         <aside className="w-64 bg-white border-r border-slate-200 h-screen sticky top-0 flex flex-col z-20 shrink-0 select-none">
@@ -55,13 +70,15 @@ const Sidebar = ({ currentUser, onLogout }) => {
                 </div>
                 <div>
                     <h1 className="text-base font-bold text-slate-800 tracking-tight uppercase leading-none">Doc Signer</h1>
-                    <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase block mt-1">{roleLabel} Access</span>
+                    <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase block mt-1">{roleLabel || 'User'} Access</span>
                 </div>
+                <ThemeToggle theme={theme} onToggle={onToggleTheme} className="ml-auto" />
             </div>
 
             <nav className="flex-1 p-4 space-y-1.5">
                 {navItems.map((item) => {
-                    const isActive = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path));
+                    const isActive = location.pathname === item.path ||
+                        (item.path !== '/' && item.path !== '/admin' && location.pathname.startsWith(item.path));
                     return (
                         <Link
                             key={item.path}
@@ -103,25 +120,41 @@ const Sidebar = ({ currentUser, onLogout }) => {
 };
 
 const App = () => {
+    const [theme, setTheme] = useState(() => localStorage.getItem('ds_theme') === 'dark' ? 'dark' : 'light');
     const [currentUser, setCurrentUser] = useState(() => {
         const saved = localStorage.getItem('ds_current_user');
         return saved ? JSON.parse(saved) : null;
     });
 
+    useLayoutEffect(() => {
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.documentElement.style.colorScheme = theme;
+        localStorage.setItem('ds_theme', theme);
+    }, [theme]);
+
+    const toggleTheme = () => setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark');
+
     const handleLogin = (user) => {
+        const userRoles = getUserRoles(user);
         localStorage.setItem('ds_current_user', JSON.stringify(user));
         localStorage.setItem('sim_user_id', user.user_id.toString());
+        localStorage.setItem('sim_user_role', userRoles.join(','));
         setCurrentUser(user);
     };
 
     const handleLogout = () => {
         localStorage.removeItem('ds_current_user');
         localStorage.removeItem('sim_user_id');
+        localStorage.removeItem('sim_user_role');
         setCurrentUser(null);
     };
 
     if (!currentUser) {
-        return <LoginView onLogin={handleLogin} />;
+        return (
+            <Suspense fallback={<PageLoading />}>
+                <LoginView onLogin={handleLogin} theme={theme} onToggleTheme={toggleTheme} />
+            </Suspense>
+        );
     }
 
     const roles = currentUser.roles || [currentUser.role].filter(Boolean);
@@ -130,28 +163,30 @@ const App = () => {
 
     return (
         <Router>
-            <div className="flex min-h-screen bg-professional-mist">
-                <Sidebar currentUser={currentUser} onLogout={handleLogout} />
-                <div className="flex-1 flex flex-col min-w-0">
-                    <Routes>
-                        {/* Role-guarded routes */}
-                        {canViewDashboard && (
-                            <Route path="/" element={<DashboardView />} />
-                        )}
-                        {!canViewDashboard && (
-                            <Route path="/" element={<DocumentsListView currentUser={currentUser} />} />
-                        )}
+            <div className="flex h-screen overflow-hidden bg-professional-mist">
+                <Sidebar currentUser={currentUser} onLogout={handleLogout} theme={theme} onToggleTheme={toggleTheme} />
+                <div className="flex-1 flex h-full min-h-0 flex-col min-w-0 overflow-hidden">
+                    <Suspense fallback={<PageLoading />}>
+                        <Routes>
+                            {/* Home dashboard for every role */}
+                            <Route path="/" element={<HomeView currentUser={currentUser} />} />
 
-                        <Route path="/documents" element={<DocumentsListView currentUser={currentUser} />} />
-                        <Route path="/documents/:id" element={<DocumentReviewView currentUser={currentUser} />} />
+                            {(hasRole(currentUser, 'Admin') || hasRole(currentUser, 'Approver')) && (
+                                <Route path="/dashboard" element={<DashboardView />} />
+                            )}
 
-                        {isAdmin && (
-                            <>
-                                <Route path="/audit-log" element={<AuditLogView />} />
-                                <Route path="/admin" element={<AdminManagementView />} />
-                            </>
-                        )}
-                    </Routes>
+                            <Route path="/documents" element={<DocumentsListView currentUser={currentUser} />} />
+                            <Route path="/documents/:id" element={<DocumentReviewView currentUser={currentUser} theme={theme} onToggleTheme={toggleTheme} />} />
+                            <Route path="/profile" element={<ProfileView currentUser={currentUser} />} />
+
+                            {hasRole(currentUser, 'Admin') && (
+                                <>
+                                    <Route path="/audit-log" element={<AuditLogView />} />
+                                    <Route path="/admin" element={<AdminManagementView />} />
+                                </>
+                            )}
+                        </Routes>
+                    </Suspense>
                 </div>
             </div>
         </Router>
