@@ -367,6 +367,7 @@ return [...data, ...localDrafts];
 
 if (localDraft?.is_local_source_cache) {
     await draftService.delete(id);
+}
 },
 
     async deleteSignerAssignment(documentId, signerAssignmentId, signerUserId = null) {
