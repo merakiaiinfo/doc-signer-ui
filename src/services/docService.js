@@ -7,6 +7,7 @@ import * as mammoth from 'mammoth';
 const USE_MOCK = false; // Easily switch to false when backend is ready
 const API_BASE_URL = '/api';
 const DEFAULT_DOCUMENT_PAGE_SIZE = 20;
+const DEFAULT_AUDIT_LOG_PAGE_SIZE = 50;
 
 const readApiResponse = async (response, operation) => {
     let result;
@@ -158,6 +159,61 @@ export const docService = {
             documents.push(...result.documents);
         }
         return documents;
+    },
+
+    async getAuditLogs(filters = {}, { signal } = {}) {
+        const userId = localStorage.getItem('sim_user_id') || '4';
+        const query = new URLSearchParams({
+            page_size: String(filters.page_size || DEFAULT_AUDIT_LOG_PAGE_SIZE),
+        });
+        if (filters.cursor) query.set('cursor', filters.cursor);
+        if (filters.from) query.set('from', filters.from);
+        if (filters.to) query.set('to', filters.to);
+        if (filters.user_id) query.set('user_id', filters.user_id);
+        if (filters.action) query.set('action', filters.action);
+        if (filters.q?.trim()) query.set('q', filters.q.trim());
+
+        const response = await fetch(`${API_BASE_URL}/audit-logs?${query}`, {
+            cache: 'no-store',
+            headers: { 'x-user-id': userId },
+            signal,
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            throw new Error(data?.error || `Audit log request failed (${response.status})`);
+        }
+        if (
+            !Array.isArray(data?.events) ||
+            typeof data.has_more !== 'boolean' ||
+            (data.has_more && !data.next_cursor)
+        ) {
+            throw new Error('Audit log API returned an invalid response.');
+        }
+
+        return {
+            events: data.events,
+            page_size: Number(data.page_size) || DEFAULT_AUDIT_LOG_PAGE_SIZE,
+            has_more: data.has_more,
+            next_cursor: data.next_cursor || null,
+        };
+    },
+
+    async getAllAuditLogs(filters = {}) {
+        const events = [];
+        const seenCursors = new Set();
+        let cursor = null;
+        let hasMore = true;
+        while (hasMore) {
+            const page = await this.getAuditLogs({ ...filters, cursor });
+            events.push(...page.events);
+            hasMore = page.has_more;
+            cursor = page.next_cursor;
+            if (hasMore && (!cursor || seenCursors.has(cursor))) {
+                throw new Error('Audit log API returned a repeated pagination cursor.');
+            }
+            if (cursor) seenCursors.add(cursor);
+        }
+        return events;
     },
 
     async getHomeDocuments({ page, pageSize = DEFAULT_DOCUMENT_PAGE_SIZE } = {}) {

@@ -1,21 +1,92 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { History, Search, Download, ShieldCheck, Mail, FileText, CheckCircle2, Clock, Filter, AlertTriangle, Timer } from 'lucide-react';
 import { docService } from '../services/docService';
-import { hasAuthorSignedToPublish } from '../utils/auditLog';
 
+const AUDIT_LOG_PAGE_SIZE = 50;
 const actionOf = (log) => String(log.action_taken || log.action || '').toUpperCase().replaceAll('_', ' ');
-const hasSignature = (log) => Boolean(log?.metadata?.signature_image || log?.metadata?.signature_data);
+const hasSignature = (log) => Boolean(
+    log?.has_author_signature ||
+    log?.metadata?.signature_image ||
+    log?.metadata?.signature_data
+);
 const isAuthorPublish = (log) => ['APPROVE', 'APPROVED', 'PUBLISH', 'PUBLISHED', 'SUBMIT', 'SUBMITTED', 'RESUBMIT', 'RESUBMITTED'].includes(actionOf(log).replaceAll(' ', '_')) &&
     ((Number(log.from_stage) === 1 && Number(log.to_stage) === 2) ||
         (log.docAuthorId != null && String(log.performer_id ?? log.user_id) === String(log.docAuthorId)));
 const isReviewAction = (log) => ['REVIEW', 'COMMENT'].some((term) => actionOf(log).includes(term)) ||
     (Number(log.from_stage) === 2 && Number(log.to_stage) === 3);
 const dayValue = (value) => value ? new Date(value).toISOString().slice(0, 10) : '';
+const normalizeAuditEvent = (event) => ({
+    ...event,
+    docTitle: event.title,
+    docId: event.doc_id,
+    docVersion: event.version,
+    docAuthorId: event.author_id,
+    docAuthorSigned: Boolean(event.has_author_signature),
+});
+const matchesActionFilter = (log, actionFilter) => {
+    const action = actionOf(log);
+    const authorPublish = isAuthorPublish(log);
+    const authorSign = authorPublish && hasSignature(log);
+    if (actionFilter === 'ALL') return true;
+    if (actionFilter === 'PUBLISH') return authorPublish && !authorSign;
+    if (actionFilter === 'PUBLISH_SIGN') return authorSign;
+    if (actionFilter === 'VIEW') return ['VIEW', 'OPEN'].some((item) => action.includes(item));
+    if (actionFilter === 'REVIEWED') return isReviewAction(log);
+    if (actionFilter === 'APPROVE') return !authorPublish && !isReviewAction(log) && action.includes('APPROVE');
+    if (actionFilter === 'SIGNER_REMOVED') return action.includes('SIGNER REMOVED');
+    if (actionFilter === 'RETURNED') return ['RETURN', 'RETURNED', 'DECLINE', 'REJECT'].some((item) => action.includes(item));
+    return true;
+};
+const auditActionQuery = (actionFilter) => {
+    if (actionFilter === 'APPROVE') return 'APPROVED';
+    if (actionFilter === 'SIGNER_REMOVED') return 'SIGNER_REMOVED';
+    return '';
+};
+const getDurationLabel = (duration) => {
+    if (typeof duration === 'string') return duration;
+    if (!duration || typeof duration !== 'object') return '-';
+    const entries = Object.entries(duration);
+    return entries.length ? entries.map(([unit, value]) => `${value}${unit[0]}`).join(' ') : '0s';
+};
+const getPriorReturnTimesByDocument = (events) => {
+    const timesByDocument = new Map();
+    events.forEach((event) => {
+        const action = String(event.action_taken || event.action || '').toUpperCase();
+        if (!['RETURN', 'RETURNED', 'RETURNED_FOR_FIX'].includes(action)) return;
+        const docId = String(event.docId);
+        const timestamp = new Date(event.created_at || event.timestamp).getTime();
+        if (!Number.isFinite(timestamp)) return;
+        const times = timesByDocument.get(docId) || [];
+        times.push(timestamp);
+        timesByDocument.set(docId, times);
+    });
+    return timesByDocument;
+};
+const getAuditDisplayAction = (log, priorReturnTimesByDocument) => {
+    const action = String(log.action_taken || log.action || '').toUpperCase();
+    const logTime = new Date(log.created_at || log.timestamp).getTime();
+    const hasPriorReturn = (priorReturnTimesByDocument.get(String(log.docId)) || [])
+        .some((timestamp) => timestamp < logTime);
+    const isResubmit = log.is_resubmission === true ||
+        (hasPriorReturn && Number(log.from_stage) === 1 && Number(log.to_stage) === 2 &&
+            ['APPROVE', 'APPROVED'].includes(action));
+    return isResubmit
+        ? (hasSignature(log) ? 'SIGN+RESUBMIT' : 'APPROVE+RESUBMIT')
+        : action;
+};
 
 const AuditLogView = () => {
     const [logs, setLogs] = useState([]);
-    const [filteredLogs, setFilteredLogs] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [hasMore, setHasMore] = useState(false);
+    const [nextCursor, setNextCursor] = useState(null);
+    const [auditError, setAuditError] = useState('');
+    const [loadMoreError, setLoadMoreError] = useState('');
+    const [exporting, setExporting] = useState(false);
+    const [exportError, setExportError] = useState('');
+    const [userDirectory, setUserDirectory] = useState([]);
+    const [userDirectoryError, setUserDirectoryError] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedUser, setSelectedUser] = useState('');
     const [fromDate, setFromDate] = useState(() => dayValue(new Date(Date.now() - 29 * 86400000)));
@@ -25,40 +96,134 @@ const AuditLogView = () => {
     const [bottlenecks, setBottlenecks] = useState([]);
     const [analyticsLoading, setAnalyticsLoading] = useState(true);
     const [analyticsError, setAnalyticsError] = useState('');
-
-    const fetchAudit = async () => {
-        setLoading(true);
-        try {
-            const docs = await docService.getDocuments();
-            const allLogs = [];
-            for (const doc of docs) {
-                const detail = await docService.getDocumentById(doc.doc_id);
-                if (detail.audit_log) {
-                    detail.audit_log.forEach(log => {
-                        allLogs.push({
-                            ...log,
-                            docTitle: detail.title,
-                            docId: detail.doc_id,
-                            docVersion: detail.version,
-                            docAuthorId: detail.author_id,
-                            docAuthorSigned: hasAuthorSignedToPublish(detail),
-                        });
-                    });
-                }
-            }
-            const sorted = allLogs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-            setLogs(sorted);
-            setFilteredLogs(sorted);
-        } catch (err) {
-            console.error("Audit log fetch error", err);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const priorReturnTimesByDocument = useMemo(() => getPriorReturnTimesByDocument(logs), [logs]);
+    const auditRequestIdRef = useRef(0);
+    const loadingMoreRef = useRef(false);
+    const loadMoreControllerRef = useRef(null);
+    const scrollContainerRef = useRef(null);
+    const loadMoreSentinelRef = useRef(null);
 
     useEffect(() => {
-        fetchAudit();
+        let cancelled = false;
+        docService.getUsers()
+            .then((result) => {
+                if (cancelled) return;
+                const users = Array.isArray(result) ? result : result?.users;
+                if (!Array.isArray(users)) {
+                    throw new Error('User directory API returned an invalid response.');
+                }
+                setUserDirectory(users);
+                setUserDirectoryError('');
+            })
+            .catch((error) => {
+                if (!cancelled) {
+                    setUserDirectoryError(error.message || 'Could not load user filter options.');
+                }
+            });
+        return () => { cancelled = true; };
     }, []);
+
+    const auditFilters = useMemo(() => ({
+        user_id: selectedUser,
+        from: fromDate,
+        to: toDate,
+        action: auditActionQuery(actionFilter),
+        q: searchTerm,
+    }), [selectedUser, fromDate, toDate, actionFilter, searchTerm]);
+
+    useEffect(() => {
+        const requestId = ++auditRequestIdRef.current;
+        const controller = new AbortController();
+        loadMoreControllerRef.current?.abort();
+        loadMoreControllerRef.current = null;
+        loadingMoreRef.current = false;
+        setLoading(true);
+        setLoadingMore(false);
+        setAuditError('');
+        setLoadMoreError('');
+        setLogs([]);
+        setNextCursor(null);
+        setHasMore(false);
+        scrollContainerRef.current?.scrollTo({ top: 0 });
+
+        const timer = window.setTimeout(async () => {
+            try {
+                const page = await docService.getAuditLogs(
+                    { ...auditFilters, page_size: AUDIT_LOG_PAGE_SIZE },
+                    { signal: controller.signal }
+                );
+                if (requestId !== auditRequestIdRef.current) return;
+                setLogs(page.events.map(normalizeAuditEvent));
+                setNextCursor(page.next_cursor);
+                setHasMore(page.has_more);
+            } catch (error) {
+                if (!controller.signal.aborted && requestId === auditRequestIdRef.current) {
+                    setAuditError(error.message || 'Could not load audit events.');
+                }
+            } finally {
+                if (!controller.signal.aborted && requestId === auditRequestIdRef.current) {
+                    setLoading(false);
+                }
+            }
+        }, searchTerm.trim() ? 300 : 0);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+            if (requestId === auditRequestIdRef.current) {
+                auditRequestIdRef.current += 1;
+            }
+        };
+    }, [auditFilters, searchTerm]);
+
+    const loadMore = useCallback(async () => {
+        if (!hasMore || !nextCursor || loading || loadingMoreRef.current) return;
+
+        const requestId = auditRequestIdRef.current;
+        const controller = new AbortController();
+        loadingMoreRef.current = true;
+        loadMoreControllerRef.current = controller;
+        setLoadingMore(true);
+        setLoadMoreError('');
+        try {
+            const page = await docService.getAuditLogs(
+                { ...auditFilters, page_size: AUDIT_LOG_PAGE_SIZE, cursor: nextCursor },
+                { signal: controller.signal }
+            );
+            if (controller.signal.aborted || requestId !== auditRequestIdRef.current) return;
+            setLogs((current) => {
+                const existingIds = new Set(current.map((log) => String(log.log_id)));
+                const newEvents = page.events
+                    .map(normalizeAuditEvent)
+                    .filter((log) => !existingIds.has(String(log.log_id)));
+                return [...current, ...newEvents];
+            });
+            setNextCursor(page.next_cursor);
+            setHasMore(page.has_more);
+        } catch (error) {
+            if (!controller.signal.aborted && requestId === auditRequestIdRef.current) {
+                setLoadMoreError(error.message || 'Could not load more audit events.');
+            }
+        } finally {
+            if (requestId === auditRequestIdRef.current) {
+                loadingMoreRef.current = false;
+                loadMoreControllerRef.current = null;
+                setLoadingMore(false);
+            }
+        }
+    }, [hasMore, nextCursor, loading, auditFilters]);
+
+    useEffect(() => {
+        const root = scrollContainerRef.current;
+        const sentinel = loadMoreSentinelRef.current;
+        if (!root || !sentinel || !hasMore || loading || loadingMore || loadMoreError) return undefined;
+
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) loadMore();
+        }, { root, rootMargin: '250px 0px' });
+        observer.observe(sentinel);
+        return () => observer.disconnect();
+    }, [hasMore, loading, loadingMore, loadMoreError, loadMore]);
 
     useEffect(() => {
         const timer = window.setTimeout(async () => {
@@ -89,62 +254,73 @@ const AuditLogView = () => {
         return () => window.clearTimeout(timer);
     }, [selectedUser, fromDate, toDate, actionFilter, searchTerm]);
 
-    useEffect(() => {
-        const term = searchTerm.trim().toLowerCase();
-        setFilteredLogs(logs.filter((log) => {
-            const action = actionOf(log);
-            const timestamp = log.created_at || log.timestamp;
-            const day = dayValue(timestamp);
-            const authorPublish = isAuthorPublish(log);
-            const authorSign = authorPublish && (hasSignature(log) || log.docAuthorSigned);
-            const matchesAction = actionFilter === 'ALL' ||
-                (actionFilter === 'PUBLISH' && authorPublish && !authorSign) ||
-                (actionFilter === 'PUBLISH_SIGN' && authorSign) ||
-                (actionFilter === 'VIEW' && ['VIEW', 'OPEN'].some((item) => action.includes(item))) ||
-                (actionFilter === 'REVIEWED' && isReviewAction(log)) ||
-                (actionFilter === 'APPROVE' && !authorPublish && !isReviewAction(log) && action.includes('APPROVE')) ||
-                (actionFilter === 'SIGNER_REMOVED' && action.includes('SIGNER REMOVED')) ||
-                (actionFilter === 'RETURNED' && ['RETURN', 'RETURNED', 'DECLINE', 'REJECT'].some((item) => action.includes(item)));
-            const matchesUser = !selectedUser || String(log.performer_id ?? log.user_id ?? '') === selectedUser || log.performer_name === selectedUser;
-            const matchesSearch = !term || [log.docTitle, log.docId, log.performer_name, action, log.comments]
-                .some((value) => String(value || '').toLowerCase().includes(term));
-            return matchesAction && matchesUser && matchesSearch && (!fromDate || !day || day >= fromDate) && (!toDate || !day || day <= toDate);
-        }));
-    }, [searchTerm, logs, selectedUser, fromDate, toDate, actionFilter]);
+    const filteredLogs = useMemo(
+        () => logs.filter((log) => matchesActionFilter(log, actionFilter)),
+        [logs, actionFilter]
+    );
 
-    const performers = useMemo(() => [...new Map(logs.map((log) => {
-        const value = String(log.performer_id ?? log.user_id ?? log.performer_name ?? '');
-        return [value, { value, label: log.performer_name || `User ${value}` }];
-    }).filter(([value]) => value)).values()], [logs]);
-
-    const handleExport = () => {
-        // Export CSV logic simulation
-        let csvContent = "data:text/csv;charset=utf-8,Timestamp,Document ID,Document Title,Performer,Action,Duration,Comments\n";
-        filteredLogs.forEach(l => {
-            const duration = l.duration_in_stage ? JSON.stringify(l.duration_in_stage).replace(/"/g, '') : '-';
-            const action = String(l.action_taken || l.action || '').toUpperCase();
-            const logTime = new Date(l.created_at || l.timestamp).getTime();
-            const docLogs = logs.filter(log => log.docId === l.docId);
-            const hasPriorReturn = docLogs.some((priorLog) => {
-                const priorAction = String(priorLog.action_taken || priorLog.action || '').toUpperCase();
-                const priorTime = new Date(priorLog.created_at || priorLog.timestamp).getTime();
-                return (priorAction === 'RETURN' || priorAction === 'RETURNED' || priorAction === 'RETURNED_FOR_FIX') && priorTime < logTime;
+    const performers = useMemo(() => {
+        const options = new Map();
+        userDirectory.forEach((user) => {
+            if (user.user_id == null) return;
+            const value = String(user.user_id);
+            options.set(value, {
+                value,
+                label: user.full_name || user.name || user.email || `User ${value}`,
             });
-            const isResubmit = hasPriorReturn && Number(l.from_stage) === 1 && Number(l.to_stage) === 2 && action === 'APPROVE';
-            const hasAuthorSignature = Boolean(l?.metadata?.signature_image || l?.metadata?.signature_data);
-            const displayAction = isResubmit
-                ? (hasAuthorSignature ? 'Sign+Resubmit' : 'Approve+Resubmit')
-                : action;
-            const comments = l.comments && !String(l.comments).toLowerCase().includes('lifecycle') ? l.comments : '-';
-            csvContent += `${new Date(l.created_at).toLocaleString()},${l.docId},"${l.docTitle}","${l.performer_name || 'System'}",${displayAction},${duration},"${comments}"\n`;
         });
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `doc_signer_system_ledger_${new Date().toISOString().split('T')[0]}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        logs.forEach((log) => {
+            const id = log.performer_id ?? log.user_id;
+            if (id == null) return;
+            const value = String(id);
+            if (!options.has(value)) {
+                options.set(value, {
+                    value,
+                    label: log.performer_name || `User ${value}`,
+                });
+            }
+        });
+        return [...options.values()];
+    }, [logs, userDirectory]);
+
+    const handleExport = async () => {
+        setExporting(true);
+        setExportError('');
+        try {
+            const allEvents = (await docService.getAllAuditLogs({
+                ...auditFilters,
+                action: '',
+            })).map(normalizeAuditEvent);
+            const priorReturnTimes = getPriorReturnTimesByDocument(allEvents);
+            const exportRows = allEvents.filter((log) => matchesActionFilter(log, actionFilter));
+            const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+            const rows = [
+                ['Timestamp', 'Document ID', 'Document Title', 'Performer', 'Action', 'Duration', 'Comments'],
+                ...exportRows.map((log) => [
+                    new Date(log.created_at || log.timestamp).toLocaleString(),
+                    log.docId,
+                    log.docTitle,
+                    log.performer_name || 'System',
+                    getAuditDisplayAction(log, priorReturnTimes),
+                    getDurationLabel(log.duration_in_stage),
+                    log.comments && !String(log.comments).toLowerCase().includes('lifecycle')
+                        ? log.comments
+                        : '-',
+                ]),
+            ];
+            const csvContent = rows.map((row) => row.map(csvCell).join(',')).join('\n');
+            const encodedUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csvContent)}`;
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', `doc_signer_system_ledger_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        } catch (error) {
+            setExportError(error.message || 'Could not export the audit log.');
+        } finally {
+            setExporting(false);
+        }
     };
 
     if (loading) return (
@@ -180,15 +356,16 @@ const AuditLogView = () => {
                 <div>
                     <button 
                         onClick={handleExport}
-                        className="px-4 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-650 hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-sm"
+                        disabled={exporting}
+                        className="px-4 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-650 hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-sm disabled:cursor-wait disabled:opacity-60"
                     >
-                        <Download size={14} /> Export CSV Ledger
+                        <Download size={14} /> {exporting ? 'Preparing CSV…' : 'Export CSV Ledger'}
                     </button>
                 </div>
             </header>
 
             {/* Content Container */}
-            <div className="flex-1 overflow-y-auto p-8 space-y-6">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-8 space-y-6">
 
                 <section className="grid gap-4 xl:grid-cols-2">
                     <article className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
@@ -207,6 +384,7 @@ const AuditLogView = () => {
                     </article>
                 </section>
                 {analyticsError && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">Analytics request failed: {analyticsError}</div>}
+                {userDirectoryError && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">User filter options may be incomplete: {userDirectoryError}</div>}
                 
                 {/* Audit filters */}
                 <div className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
@@ -229,6 +407,8 @@ const AuditLogView = () => {
                         </label>
                     </div>
                 </div>
+                {exportError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{exportError}</div>}
+                {auditError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{auditError}</div>}
 
                 {/* Audit table */}
                 {filteredLogs.length === 0 ? (
@@ -254,8 +434,10 @@ const AuditLogView = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {filteredLogs.map((log, i) => (
-                                        <tr key={i} className="hover:bg-slate-50/25 transition-all">
+                                    {filteredLogs.map((log, i) => {
+                                        const displayAction = getAuditDisplayAction(log, priorReturnTimesByDocument);
+                                        return (
+                                        <tr key={log.log_id ?? `${log.docId}-${log.created_at}-${i}`} className="hover:bg-slate-50/25 transition-all">
                                             <td className="px-6 py-4 whitespace-nowrap text-slate-500 font-mono text-[10px] leading-none">
                                                 {new Date(log.created_at).toLocaleString()}
                                             </td>
@@ -279,59 +461,38 @@ const AuditLogView = () => {
                                             </td>
                                             <td className="px-6 py-4">
                                                 <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${
-                                                    (() => {
-                                                        const action = String(log.action_taken || log.action || '').toUpperCase();
-                                                        const logTime = new Date(log.created_at || log.timestamp).getTime();
-                                                        const docLogs = logs.filter(l => l.docId === log.docId);
-                                                        const hasPriorReturn = docLogs.some((priorLog) => {
-                                                            const priorAction = String(priorLog.action_taken || priorLog.action || '').toUpperCase();
-                                                            const priorTime = new Date(priorLog.created_at || priorLog.timestamp).getTime();
-                                                            return (priorAction === 'RETURN' || priorAction === 'RETURNED' || priorAction === 'RETURNED_FOR_FIX') && priorTime < logTime;
-                                                        });
-                                                        const isResubmit = hasPriorReturn && Number(log.from_stage) === 1 && Number(log.to_stage) === 2 && action === 'APPROVE';
-                                                        const hasAuthorSignature = Boolean(log?.metadata?.signature_image || log?.metadata?.signature_data);
-                                                        const displayAction = isResubmit
-                                                            ? (hasAuthorSignature ? 'SIGN+RESUBMIT' : 'APPROVE+RESUBMIT')
-                                                            : action;
-                                                        return displayAction === 'APPROVED' || displayAction === 'SIGN+RESUBMIT' ? 'bg-emerald/5 border-emerald/20 text-emerald' :
-                                                            displayAction === 'RETURN' ? 'bg-amber-50 border-amber-100 text-amber-700' :
-                                                            'bg-blue-50 border-blue-100 text-primary';
-                                                    })()
+                                                    displayAction === 'APPROVED' || displayAction === 'SIGN+RESUBMIT' ? 'bg-emerald/5 border-emerald/20 text-emerald' :
+                                                        displayAction === 'RETURN' ? 'bg-amber-50 border-amber-100 text-amber-700' :
+                                                            'bg-blue-50 border-blue-100 text-primary'
                                                 }`}>
-                                                    {(() => {
-                                                        const action = String(log.action_taken || log.action || '').toUpperCase();
-                                                        const logTime = new Date(log.created_at || log.timestamp).getTime();
-                                                        const docLogs = logs.filter(l => l.docId === log.docId);
-                                                        const hasPriorReturn = docLogs.some((priorLog) => {
-                                                            const priorAction = String(priorLog.action_taken || priorLog.action || '').toUpperCase();
-                                                            const priorTime = new Date(priorLog.created_at || priorLog.timestamp).getTime();
-                                                            return (priorAction === 'RETURN' || priorAction === 'RETURNED' || priorAction === 'RETURNED_FOR_FIX') && priorTime < logTime;
-                                                        });
-                                                        const isResubmit = hasPriorReturn && Number(log.from_stage) === 1 && Number(log.to_stage) === 2 && action === 'APPROVE';
-                                                        const hasAuthorSignature = Boolean(log?.metadata?.signature_image || log?.metadata?.signature_data);
-                                                        return isResubmit
-                                                            ? (hasAuthorSignature ? 'Sign+Resubmit' : 'Approve+Resubmit')
-                                                            : action;
-                                                    })()}
+                                                    {displayAction}
                                                 </span>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-slate-600 font-mono text-[10px] leading-none">
-                                                {log.duration_in_stage ? (
-                                                    Object.keys(log.duration_in_stage).length > 0
-                                                        ? Object.entries(log.duration_in_stage).map(([unit, val]) => `${val}${unit[0]}`).join(' ')
-                                                        : '0s'
-                                                ) : '-'}
+                                                {getDurationLabel(log.duration_in_stage)}
                                             </td>
                                             <td className="px-6 py-4 text-slate-500 text-xs max-w-xs truncate font-medium">
                                                 {log.comments && !String(log.comments).toLowerCase().includes('lifecycle') ? log.comments : '-'}
                                             </td>
                                         </tr>
-                                    ))}
+                                    )})}
                                 </tbody>
                             </table>
                         </div>
                     </div>
                 )}
+                {loadingMore && (
+                    <div className="py-4 text-center text-xs font-medium text-slate-500" role="status">
+                        Loading more audit events…
+                    </div>
+                )}
+                {loadMoreError && (
+                    <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800" role="alert">
+                        <span>{loadMoreError}</span>
+                        <button type="button" onClick={loadMore} className="font-bold underline">Retry</button>
+                    </div>
+                )}
+                {hasMore && <div ref={loadMoreSentinelRef} aria-hidden="true" className="h-1" />}
             </div>
         </div>
     );
