@@ -176,6 +176,69 @@ html.dark .card {
   border-color: #334155;
 }
 
+html:not(.dark) #root .audit-log-view {
+  background-color: #f1f5f9;
+}
+
+html:not(.dark) #root .audit-log-header {
+  border-color: #d7e1ec;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+html:not(.dark) #root .audit-log-panel {
+  border-color: #d7e1ec;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+html:not(.dark) #root .audit-log-table-header {
+  background-color: #eef3f8;
+}
+
+html:not(.dark) #root .audit-log-panel .divide-y > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0;
+}
+
+html:not(.dark) #root .audit-log-view input,
+html:not(.dark) #root .audit-log-view select {
+  border-color: #cbd5e1;
+}
+
+html:not(.dark) #root :where(
+  .bg-professional-mist,
+  .bg-\[\#F8FAFC\],
+  .bg-\[\#F1F5F9\]
+):not([data-theme-surface="document"]):not([data-theme-surface="document"] *) {
+  background-color: #f1f5f9;
+}
+
+html:not(.dark) #root :where(
+  [class~="border-slate-50"],
+  [class~="border-slate-100"],
+  [class~="border-slate-100/80"]
+):not([data-theme-surface="document"]):not([data-theme-surface="document"] *) {
+  border-color: #d7e1ec;
+}
+
+html:not(.dark) #root :where(
+  [class~="divide-slate-50"],
+  [class~="divide-slate-100"]
+):not([data-theme-surface="document"]):not([data-theme-surface="document"] *) {
+  --tw-divide-color: #e2e8f0;
+}
+
+html:not(.dark) #root table:not([data-theme-surface="document"] *) thead tr {
+  background-color: #edf2f7;
+  border-color: #d7e1ec;
+}
+
+html:not(.dark) #root table:not([data-theme-surface="document"] *) tbody tr {
+  border-color: #e2e8f0;
+}
+
+html:not(.dark) #root :where(input, select, textarea):not([data-theme-surface="document"]):not([data-theme-surface="document"] *) {
+  border-color: #cbd5e1;
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

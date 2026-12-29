@@ -333,10 +333,10 @@ const AuditLogView = () => {
     );
 
     return (
-        <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFC]">
+        <div className="audit-log-view flex-1 flex flex-col min-h-0 bg-[#F8FAFC]">
             
             {/* Header */}
-            <header className="sticky top-0 z-10 bg-white border-b border-slate-200/80 px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 select-none shrink-0">
+            <header className="audit-log-header sticky top-0 z-10 bg-white border-b border-slate-200/80 px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 select-none shrink-0">
                 <div>
                     <div className="flex items-center gap-2 text-[10px] text-slate-400 mb-1.5 font-bold uppercase tracking-wider">
                         <span>Ledger</span>
@@ -368,7 +368,7 @@ const AuditLogView = () => {
             <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-8 space-y-6">
 
                 <section className="grid gap-4 xl:grid-cols-2">
-                    <article className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
+                    <article className="audit-log-panel rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
                         <div className="mb-4 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600"><Timer size={16} className="text-primary" /> Document aging</div>
                         <div className="grid grid-cols-3 gap-3">
                             {[
@@ -378,7 +378,7 @@ const AuditLogView = () => {
                             ].map((metric) => <div key={metric.label} className="rounded-lg bg-slate-50 p-3"><div className="text-xl font-bold tabular-nums text-slate-800">{analyticsLoading ? '—' : metric.value}</div><div className="mt-1 text-[10px] font-semibold text-slate-500">{metric.label}</div></div>)}
                         </div>
                     </article>
-                    <article className="overflow-hidden rounded-xl border border-slate-100 bg-white shadow-sm">
+                    <article className="audit-log-panel overflow-hidden rounded-xl border border-slate-100 bg-white shadow-sm">
                         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600"><AlertTriangle size={15} className="text-amber-600" /> Workflow bottlenecks</div><span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{bottlenecks.length}</span></div>
                         {analyticsLoading ? <p className="px-5 py-6 text-center text-xs text-slate-400">Updating analytics…</p> : bottlenecks.length === 0 ? <p className="px-5 py-6 text-center text-xs text-slate-400">No bottleneck items returned.</p> : <div className="max-h-40 divide-y divide-slate-100 overflow-y-auto">{bottlenecks.map((item, index) => <div key={item.doc_id || item.document_id || index} className="flex items-center justify-between gap-3 px-5 py-3"><div className="min-w-0"><div className="truncate text-xs font-semibold text-slate-700">{item.title || item.document_title || `Document ${item.doc_id || item.document_id || ''}`}</div><div className="mt-0.5 truncate text-[10px] text-slate-400">{item.current_holder || item.owner_name || item.bottleneck_stage || item.stage || item.department || 'Workflow stage unavailable'}</div></div><span className="shrink-0 rounded bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{item.days_pending != null ? `${item.days_pending}d` : item.age_days != null ? `${item.age_days}d` : 'Pending'}</span></div>)}</div>}
                     </article>
@@ -387,7 +387,7 @@ const AuditLogView = () => {
                 {userDirectoryError && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">User filter options may be incomplete: {userDirectoryError}</div>}
                 
                 {/* Audit filters */}
-                <div className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+                <div className="audit-log-panel rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
                     <div className="mb-3 flex items-center gap-2 text-xs font-bold text-slate-700"><Filter size={15} className="text-primary" /> Filter audit history</div>
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                         <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">User
@@ -412,7 +412,7 @@ const AuditLogView = () => {
 
                 {/* Audit table */}
                 {filteredLogs.length === 0 ? (
-                    <div className="bg-white rounded-xl border border-slate-100 p-16 text-center text-slate-400 flex flex-col items-center justify-center gap-4">
+                    <div className="audit-log-panel bg-white rounded-xl border border-slate-100 p-16 text-center text-slate-400 flex flex-col items-center justify-center gap-4">
                         <History size={48} className="text-slate-300 opacity-60 animate-pulse" />
                         <div>
                             <h3 className="font-bold text-slate-700 text-sm">No transaction records</h3>
@@ -420,11 +420,11 @@ const AuditLogView = () => {
                         </div>
                     </div>
                 ) : (
-                    <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden select-none flex flex-col">
+                    <div className="audit-log-panel bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden select-none flex flex-col">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="bg-slate-50/20 text-slate-400 font-bold uppercase tracking-wider text-[9px] border-b border-slate-100">
+                                    <tr className="audit-log-table-header bg-slate-50/20 text-slate-400 font-bold uppercase tracking-wider text-[9px] border-b border-slate-100">
                                         <th className="px-6 py-4">Verification Time</th>
                                         <th className="px-6 py-4">Document Details</th>
                                         <th className="px-6 py-4">Performer Identity</th>
