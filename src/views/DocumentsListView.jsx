@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Filter, Eye, Pencil, MoreVertical, Trash2, Download, ChevronRight, Upload, FileText, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
+import { Search, Filter, Eye, Pencil, MoreVertical, Trash2, Download, ChevronLeft, ChevronRight, Upload, FileText, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
 import { StatusBadge } from '../components/CommonUI';
 import { docService } from '../services/docService';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +14,8 @@ const DocumentsListView = ({ currentUser }) => {
     const [documents, setDocuments] = useState([]);
     const [filteredDocs, setFilteredDocs] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [pagination, setPagination] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [draftViewId, setDraftViewId] = useState(null);
     const [draftViewMode, setDraftViewMode] = useState('view');
@@ -84,17 +86,20 @@ const DocumentsListView = ({ currentUser }) => {
         });
     };
 
-    const fetchDocs = async () => {
+    const fetchDocs = async (requestedPage = currentPage) => {
         setLoading(true);
         try {
-            const data = await docService.getHomeDocuments();
-            const list = Array.isArray(data) ? data : [];
+            const result = await docService.getHomeDocuments({ page: requestedPage });
+            const list = Array.isArray(result.documents) ? result.documents : [];
             setDocuments(list);
             setFilteredDocs(list);
+            setCurrentPage(result.pagination.page);
+            setPagination(result.pagination);
         } catch (err) {
             console.error("Failed to fetch documents", err);
             setDocuments([]);
             setFilteredDocs([]);
+            setPagination(null);
         } finally {
             setLoading(false);
         }
@@ -534,7 +539,7 @@ const DocumentsListView = ({ currentUser }) => {
                 </div>
                 <div className="flex items-center gap-3">
                     <button 
-                        onClick={fetchDocs}
+                        onClick={() => fetchDocs()}
                         className="p-2.5 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg transition-colors shadow-sm"
                         title="Reload list"
                     >
@@ -591,6 +596,11 @@ const DocumentsListView = ({ currentUser }) => {
                         />
                     </div>
                 </div>
+                {pagination && (
+                    <p className="text-[11px] text-slate-400">
+                        Search and status filters apply to the currently loaded page.
+                    </p>
+                )}
 
                 {/* Document Table (Desktop Layout) */}
                 {loading ? (
@@ -769,6 +779,34 @@ const DocumentsListView = ({ currentUser }) => {
                                 </div>
                             );
                         })}
+                    </div>
+                )}
+
+                {!loading && pagination?.total_pages > 1 && (
+                    <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
+                        <p className="text-xs font-medium text-slate-500">
+                            Page {pagination.page} of {pagination.total_pages} · {pagination.total} documents
+                        </p>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => fetchDocs(pagination.page - 1)}
+                                disabled={pagination.page <= 1}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label="Previous page"
+                            >
+                                <ChevronLeft size={14} /> Previous
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => fetchDocs(pagination.page + 1)}
+                                disabled={pagination.page >= pagination.total_pages}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label="Next page"
+                            >
+                                Next <ChevronRight size={14} />
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>

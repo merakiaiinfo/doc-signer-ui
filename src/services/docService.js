@@ -6,6 +6,7 @@ import * as mammoth from 'mammoth';
 
 const USE_MOCK = false; // Easily switch to false when backend is ready
 const API_BASE_URL = '/api';
+const DEFAULT_DOCUMENT_PAGE_SIZE = 20;
 
 const readApiResponse = async (response, operation) => {
     let result;
@@ -69,11 +70,33 @@ export const docService = {
         return requestSlaConfig('/admin/sla/schedule', data);
     },
 
-    // Get all documents
-    async getDocuments() {
-        if (USE_MOCK) return Promise.resolve(MOCK_DOCUMENTS);
+    async getDocumentsPage(page = 1, pageSize = DEFAULT_DOCUMENT_PAGE_SIZE) {
+        if (USE_MOCK) {
+            const start = (page - 1) * pageSize;
+            const documents = MOCK_DOCUMENTS.slice(start, start + pageSize);
+            const localDrafts = page === 1
+                ? (await draftService.getAll()).filter((draft) =>
+                    draft.is_local_draft &&
+                    String(draft.author_id) === String(localStorage.getItem('sim_user_id') || '4')
+                )
+                : [];
+            return {
+                documents: [...documents, ...localDrafts],
+                pagination: {
+                    page,
+                    page_size: pageSize,
+                    total: MOCK_DOCUMENTS.length,
+                    total_pages: Math.ceil(MOCK_DOCUMENTS.length / pageSize),
+                },
+            };
+        }
+
         const userId = localStorage.getItem('sim_user_id') || '4'; // Default to Admin (Dave)
-        const response = await fetch(`${API_BASE_URL}/documents`, {
+        const params = new URLSearchParams({
+            page: String(page),
+            page_size: String(pageSize),
+        });
+        const response = await fetch(`${API_BASE_URL}/documents?${params}`, {
             cache: 'no-store',
             headers: {
                 'x-user-id': userId,
@@ -84,26 +107,67 @@ export const docService = {
       
         const data = await response.json().catch(() => null);
 
-if (!response.ok) {
-    throw new Error(data?.error || `Document list request failed (${response.status})`);
-}
-if (!Array.isArray(data)) {
-    throw new Error('Document list API returned an invalid response.');
-}
+        if (!response.ok) {
+            throw new Error(data?.error || `Document list request failed (${response.status})`);
+        }
 
-const localDrafts = (await draftService.getAll()).filter(
-    (draft) =>
-        draft.is_local_draft &&
-        String(draft.author_id) === String(userId)
-);
+        const documents = Array.isArray(data) ? data : data?.documents;
+        if (!Array.isArray(documents)) {
+            throw new Error('Document list API returned an invalid response.');
+        }
 
-return [...data, ...localDrafts];
-},
+        const rawPagination = Array.isArray(data) ? null : data.pagination;
+        const pagination = rawPagination
+            ? {
+                page: Number(rawPagination.page),
+                page_size: Number(rawPagination.page_size),
+                total: Number(rawPagination.total),
+                total_pages: Number(rawPagination.total_pages),
+            }
+            : {
+                page,
+                page_size: pageSize,
+                total: documents.length,
+                total_pages: 1,
+            };
+        if (
+            !Number.isInteger(pagination.page) || pagination.page < 1 ||
+            !Number.isInteger(pagination.page_size) || pagination.page_size < 1 ||
+            !Number.isInteger(pagination.total) || pagination.total < 0 ||
+            !Number.isInteger(pagination.total_pages) || pagination.total_pages < 0
+        ) {
+            throw new Error('Document list API returned invalid pagination metadata.');
+        }
 
-    async getHomeDocuments() {
-        const documents = await this.getDocuments();
+        const localDrafts = page === 1
+            ? (await draftService.getAll()).filter(
+                (draft) =>
+                    draft.is_local_draft &&
+                    String(draft.author_id) === String(userId)
+            )
+            : [];
+
+        return { documents: [...documents, ...localDrafts], pagination };
+    },
+
+    async getDocuments() {
+        const firstPage = await this.getDocumentsPage();
+        const documents = [...firstPage.documents];
+        for (let page = 2; page <= firstPage.pagination.total_pages; page += 1) {
+            const result = await this.getDocumentsPage(page, firstPage.pagination.page_size);
+            documents.push(...result.documents);
+        }
+        return documents;
+    },
+
+    async getHomeDocuments({ page, pageSize = DEFAULT_DOCUMENT_PAGE_SIZE } = {}) {
+        const paged = page !== undefined;
+        const result = paged
+            ? await this.getDocumentsPage(page, pageSize)
+            : { documents: await this.getDocuments(), pagination: null };
+        const documents = result.documents;
         const currentUserId = localStorage.getItem('sim_user_id');
-        return Promise.all(documents.map(async (document) => {
+        const hydratedDocuments = await Promise.all(documents.map(async (document) => {
             const stage = Number(document.current_stage_id);
             const status = String(document.status || '').toUpperCase();
             const isReturned = ['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR'].includes(status);
@@ -141,7 +205,9 @@ return [...data, ...localDrafts];
                 return document;
             }
         }));
-
+        return paged
+            ? { ...result, documents: hydratedDocuments }
+            : hydratedDocuments;
     },
   
     // Create document (Using FormData for Actual File Upload)
