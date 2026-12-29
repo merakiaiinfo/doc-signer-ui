@@ -542,6 +542,22 @@ if (localDraft?.is_local_source_cache) {
         return readApiResponse(response, 'edit and resubmit the document');
     },
 
+    async updateSignerAssignments(documentId, userIds) {
+        const signerIds = [...new Set((Array.isArray(userIds) ? userIds : [])
+            .map(Number)
+            .filter((userId) => Number.isSafeInteger(userId) && userId > 0))];
+        const userId = localStorage.getItem('sim_user_id') || '1';
+        const response = await fetch(`${API_BASE_URL}/documents/${encodeURIComponent(documentId)}/signers`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-user-id': userId,
+            },
+            body: JSON.stringify({ signers: signerIds }),
+        });
+        return readApiResponse(response, 'update signer assignments');
+    },
+
     // Persist signature placement coordinates for all workflow signers
     async saveSignerPositions(id, signers) {
         const localDraft = await draftService.get(id);

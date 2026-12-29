@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Search, Filter, Eye, Pencil, MoreVertical, Trash2, Download, ChevronLeft, ChevronRight, Upload, FileText, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw, Mail } from 'lucide-react';
 import { StatusBadge } from '../components/CommonUI';
 import { docService } from '../services/docService';
+import { isLastPendingSignerInCurrentStage } from '../utils/workflowSigners';
+import ReplaceSignerModal from '../components/ReplaceSignerModal';
 import { useNavigate } from 'react-router-dom';
 import UploadModal from '../components/UploadModal';
 import { hasRole } from '../utils/userRoles';
@@ -24,6 +26,7 @@ const DocumentsListView = ({ currentUser }) => {
     const [openMenuDocId, setOpenMenuDocId] = useState(null);
     const [actionMenuAnchor, setActionMenuAnchor] = useState(null);
     const [deletingPendingAssignmentId, setDeletingPendingAssignmentId] = useState(null);
+    const [replacementRequest, setReplacementRequest] = useState(null);
     const [renameDocument, setRenameDocument] = useState(null);
     const [renameTitle, setRenameTitle] = useState('');
     const [renameError, setRenameError] = useState('');
@@ -270,6 +273,12 @@ const DocumentsListView = ({ currentUser }) => {
         const signerAssignmentId = getSignerAssignmentId(pendingSigner);
         if (signerAssignmentId == null) return;
 
+        if (isLastPendingSignerInCurrentStage(doc, pendingSigner, doc.signers)) {
+            closeActionMenu();
+            setReplacementRequest({ document: doc, signer: pendingSigner });
+            return;
+        }
+
         const signerName = pendingSigner ? getSignerName(pendingSigner) : 'pending signer';
         if (!window.confirm(`Remove pending assignment for ${signerName}?`)) return;
 
@@ -291,6 +300,46 @@ const DocumentsListView = ({ currentUser }) => {
         } catch (err) {
             console.error('Failed to remove pending signer assignment', err);
             window.alert(`Could not remove the pending assignment. ${err.message}`);
+        } finally {
+            setDeletingPendingAssignmentId(null);
+        }
+    };
+
+    const replacePendingSigner = async (replacementUser) => {
+        if (!replacementRequest) return;
+        const { document: listedDocument, signer: oldSigner } = replacementRequest;
+        const assignmentId = getSignerAssignmentId(oldSigner);
+        setDeletingPendingAssignmentId(assignmentId);
+        try {
+            const currentDetails = await docService.getDocumentById(listedDocument.doc_id, { hydrateSignatures: false });
+            const roleName = Number(currentDetails.current_stage_id) === 2 ? 'Reviewer' : 'Approver';
+
+            // Step 1: delete the old signer
+            if (assignmentId != null) {
+                await docService.deleteSignerAssignment(currentDetails.doc_id, assignmentId, oldSigner.user_id);
+            }
+
+            // Step 2: PUT new signer list (old removed, new added) with positions
+            const keptSigners = (currentDetails.signers || [])
+                .filter((s) => String(s.user_id) !== String(oldSigner.user_id));
+            const newSigner = {
+                user_id: Number(replacementUser.user_id),
+                role_name: roleName,
+                x_pos: oldSigner.x_pos || 0,
+                y_pos: oldSigner.y_pos || 0,
+                page_number: oldSigner.page_number || 1,
+                box_width_px: oldSigner.box_width_px || 150,
+                box_height_px: oldSigner.box_height_px || 50,
+            };
+            await docService.saveSignerPositions(
+                currentDetails.doc_id,
+                [...keptSigners, newSigner]
+            );
+
+            setReplacementRequest(null);
+            await fetchDocs();
+        } catch (error) {
+            window.alert(`Could not replace the pending signer. ${error.message}`);
         } finally {
             setDeletingPendingAssignmentId(null);
         }
@@ -496,6 +545,16 @@ const DocumentsListView = ({ currentUser }) => {
 
     return (
         <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFC]">
+            {replacementRequest && (
+                <ReplaceSignerModal
+                    document={replacementRequest.document}
+                    signer={replacementRequest.signer}
+                    signers={replacementRequest.document.signers || []}
+                    busy={deletingPendingAssignmentId != null}
+                    onCancel={() => setReplacementRequest(null)}
+                    onReplace={replacePendingSigner}
+                />
+            )}
             {renameDocument && createPortal(
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4">
                     <form role="dialog" aria-modal="true" aria-labelledby="rename-document-title" onSubmit={saveRename}

@@ -1174,8 +1174,8 @@ const UploadModal = ({
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
             <div ref={intakeDialogRef} role="dialog" aria-modal="true" aria-labelledby="intake-dialog-title" tabIndex={-1} onKeyDown={handleDialogTab}
-                className="relative bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-200 flex flex-col">
-                <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50 shrink-0">
+                className="relative bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200 flex flex-col">
+                <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-50/50 shrink-0">
                     <h3 id="intake-dialog-title" className="text-sm font-bold text-slate-800 flex items-center gap-2 uppercase tracking-wide">
                         <Upload size={16} className="text-primary" /> New Document Intake
                     </h3>
@@ -1186,13 +1186,13 @@ const UploadModal = ({
                         aria-label="Close document intake"
                         className="p-1.5 hover:bg-slate-200/50 rounded-full transition-colors disabled:opacity-50"
                     >
-                        <X size={16} className="text-slate-400" />
+                        <X size={16} className="text-slate-600" />
                     </button>
                 </div>
 
                 {loading && submitAction === 'draft' && (
                     <div className="absolute inset-0 z-[75] flex items-center justify-center bg-slate-900/20 backdrop-blur-[2px]">
-                        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-2xl">
+                        <div className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white px-5 py-4 shadow-2xl">
                             <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
                             <span className="text-sm font-bold text-slate-700">Saving draft...</span>
                         </div>
@@ -1200,7 +1200,7 @@ const UploadModal = ({
                 )}
 
                 <>
-                        <div className="px-6 pt-5 pb-4 border-b border-slate-100 shrink-0">
+                        <div className="px-6 pt-5 pb-4 border-b border-slate-200 shrink-0">
                             <ol className="flex items-start justify-between gap-2">
                                 {[...STEPS, {
                                     id: 5,
@@ -1229,7 +1229,7 @@ const UploadModal = ({
                                                         'w-8 h-8 rounded-full flex items-center justify-center text-xs font-black border transition-all',
                                                         isDone && 'bg-emerald border-emerald text-white',
                                                         isActive && 'bg-primary border-primary text-white ring-4 ring-primary/10',
-                                                        !isDone && !isActive && 'bg-white border-slate-200 text-slate-400'
+                                                        !isDone && !isActive && 'bg-white border-slate-300 text-slate-600'
                                                     )}
                                                 >
                                                     {isDone ? <CheckCircle size={14} /> : item.id}
@@ -1237,12 +1237,12 @@ const UploadModal = ({
                                                 <span
                                                     className={cn(
                                                         'mt-2 text-[10px] font-black uppercase tracking-wider leading-tight',
-                                                        isActive ? 'text-primary' : isDone ? 'text-emerald' : 'text-slate-400'
+                                                        isActive ? 'text-primary' : isDone ? 'text-emerald' : 'text-slate-600'
                                                     )}
                                                 >
                                                     {item.label}
                                                 </span>
-                                                <span className="hidden sm:block mt-0.5 text-[9px] text-slate-400 font-medium">
+                                                <span className="hidden sm:block mt-0.5 text-[9px] text-slate-600 font-medium">
                                                     {item.hint}
                                                 </span>
                                             </button>
@@ -1265,7 +1265,7 @@ const UploadModal = ({
                                 <div className="space-y-5 animate-in fade-in duration-200">
                                     <div>
                                         <h4 className="text-sm font-bold text-slate-800">Select Document</h4>
-                                        <p className="text-xs text-slate-500 mt-1">Add a title and choose a PDF, DOC, DOCX, or TXT file or a Google Doc link.</p>
+                                        <p className="text-xs text-slate-600 mt-1">Add a title and choose a PDF, DOC, DOCX, or TXT file or a Google Doc link.</p>
                                     </div>
 
                                     <div className="flex bg-slate-100 p-1 rounded-lg">
@@ -1273,7 +1273,7 @@ const UploadModal = ({
                                             type="button"
                                             onClick={() => setSourceType('FILE')}
                                             className={`flex-1 py-1.5 text-[10px] font-bold rounded uppercase tracking-wider transition-all ${
-                                                sourceType === 'FILE' ? 'bg-white shadow-sm text-primary' : 'text-slate-400 hover:text-slate-600'
+                                                sourceType === 'FILE' ? 'bg-white shadow-sm text-primary' : 'text-slate-600 hover:text-slate-600'
                                             }`}
                                         >
                                             Local Document
@@ -1282,7 +1282,7 @@ const UploadModal = ({
                                             type="button"
                                             onClick={() => setSourceType('URL')}
                                             className={`flex-1 py-1.5 text-[10px] font-bold rounded uppercase tracking-wider transition-all ${
-                                                sourceType === 'URL' ? 'bg-white shadow-sm text-primary' : 'text-slate-400 hover:text-slate-600'
+                                                sourceType === 'URL' ? 'bg-white shadow-sm text-primary' : 'text-slate-600 hover:text-slate-600'
                                             }`}
                                         >
                                             Google Doc Link
@@ -1290,33 +1290,33 @@ const UploadModal = ({
                                     </div>
 
                                     <div>
-                                        <label htmlFor="intake-title" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Document Title</label>
+                                        <label htmlFor="intake-title" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Document Title</label>
                                         <input
                                             id="intake-title" data-intake-initial-focus
                                             type="text"
                                             value={title}
                                             onChange={(e) => setTitle(e.target.value)}
                                             placeholder="e.g. Master Service Agreement 2026"
-                                            className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                         />
                                     </div>
 
                                     <div>
-                                        <label htmlFor="intake-description" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Description</label>
+                                        <label htmlFor="intake-description" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Description</label>
                                         <textarea
                                             id="intake-description"
                                             value={description}
                                             onChange={(e) => setDescription(e.target.value)}
                                             rows={3}
                                             placeholder="What is this document for?"
-                                            className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700 resize-y"
+                                            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700 resize-y"
                                         />
                                     </div>
 
                                     {sourceType === 'FILE' ? (
                                         <div>
-                                            <label htmlFor="intake-file" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Source Document</label>
-                                            <div className="border-2 border-dashed border-slate-200 rounded-lg p-8 flex flex-col items-center justify-center bg-slate-50/50 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-primary transition-colors relative cursor-pointer group">
+                                            <label htmlFor="intake-file" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Source Document</label>
+                                            <div className="border-2 border-dashed border-slate-300 rounded-lg p-8 flex flex-col items-center justify-center bg-slate-50/50 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-primary transition-colors relative cursor-pointer group">
                                                 <input
                                                     id="intake-file"
                                                     type="file"
@@ -1337,13 +1337,18 @@ const UploadModal = ({
                                                         setStepError('');
                                                         setFile(selectedFile);
                                                         setReplacementFile(selectedFile);
-                                                        if (!initialDocument) setTitle(getTitleFromFileName(selectedFile.name));
+                                                        const autoTitle = getTitleFromFileName(selectedFile.name);
+                                                        if (!initialDocument) {
+                                                            setTitle(autoTitle);
+                                                        } else if (!title || title === (initialDocument.title || '')) {
+                                                            setTitle(autoTitle);
+                                                        }
                                                     }}
                                                     className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                                                 />
-                                                <Upload size={24} className="text-slate-400 group-hover:text-primary transition-colors mb-2" />
+                                                <Upload size={24} className="text-slate-600 group-hover:text-primary transition-colors mb-2" />
                                                 <span className="text-xs font-bold text-slate-700">Choose PDF, DOC, DOCX, or TXT</span>
-                                                <span className="text-[9px] text-slate-400 mt-1 uppercase tracking-wider font-semibold">Max limit 25MB</span>
+                                                <span className="text-[9px] text-slate-600 mt-1 uppercase tracking-wider font-semibold">Max limit 25MB</span>
                                             </div>
                                             {file && (
                                                 <p className="mt-2 text-[10px] text-emerald font-bold flex items-center gap-1">
@@ -1353,20 +1358,20 @@ const UploadModal = ({
                                         </div>
                                     ) : (
                                         <div>
-                                            <label htmlFor="intake-url" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Google Doc URL</label>
+                                            <label htmlFor="intake-url" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Google Doc URL</label>
                                             <input
                                                 id="intake-url"
                                                 type="url"
                                                 value={googleUrl}
                                                 onChange={(e) => setGoogleUrl(e.target.value)}
                                                 placeholder="https://docs.google.com/document/d/..."
-                                                className="w-full px-3 py-2 border border-slate-200 bg-slate-50/20 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                className="w-full px-3 py-2 border border-slate-300 bg-slate-50/20 rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                             />
                                         </div>
                                     )}
 
                                     {!initialDocument && <div>
-                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Who needs to sign?</label>
+                                        <label className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Who needs to sign?</label>
                                         <div className="grid grid-cols-2 gap-3">
                                             {SIGN_MODES.map((mode) => {
                                                 const ModeIcon = mode.icon;
@@ -1381,17 +1386,17 @@ const UploadModal = ({
                                                             'border-2 rounded-lg p-4 flex flex-col items-center gap-2 transition-all',
                                                             isSelected
                                                                 ? 'border-primary bg-primary/5 ring-4 ring-primary/10'
-                                                                : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm'
+                                                                : 'border-slate-300 bg-white hover:border-slate-400 hover:shadow-sm'
                                                         )}
                                                     >
-                                                        <ModeIcon size={26} className={isSelected ? 'text-primary' : 'text-slate-400'} />
+                                                        <ModeIcon size={26} className={isSelected ? 'text-primary' : 'text-slate-600'} />
                                                         <span className={cn(
                                                             'text-[10px] font-black uppercase tracking-wider',
                                                             isSelected ? 'text-primary' : 'text-slate-600'
                                                         )}>
                                                             {mode.label}
                                                         </span>
-                                                        <span className="text-[9px] text-slate-400 font-medium text-center leading-tight">{mode.hint}</span>
+                                                        <span className="text-[9px] text-slate-600 font-medium text-center leading-tight">{mode.hint}</span>
                                                     </button>
                                                 );
                                             })}
@@ -1404,7 +1409,7 @@ const UploadModal = ({
                                 <div className="space-y-5 animate-in fade-in duration-200">
                                     <div>
                                         <h4 className="text-sm font-bold text-slate-800">Select Reviewers & Approvers</h4>
-                                        <p className="text-xs text-slate-500 mt-1">
+                                        <p className="text-xs text-slate-600 mt-1">
                                             {signMode === 'ME_OTHERS'
                                                                         ? 'Add the other reviewers or approvers. You will also sign as the Author.'
                                                                         : 'Add each signer by name and role. Reviewer and Approver assignments are independent.'}
@@ -1420,22 +1425,22 @@ const UploadModal = ({
                                         </div>
                                     )}
 
-                                    <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/30 space-y-3">
+                                    <div className="border border-slate-300 rounded-lg p-3.5 bg-slate-50/30 space-y-3">
                                         <div className="grid grid-cols-1 sm:grid-cols-[130px_1fr_1fr_auto] gap-2 items-end">
                                             <div>
-                                                <label htmlFor="intake-signer-role" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Role</label>
+                                                <label htmlFor="intake-signer-role" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Role</label>
                                                 <select
                                                     id="intake-signer-role"
                                                     value={signerRole}
                                                     onChange={(e) => setSignerRole(e.target.value)}
-                                                    className="w-full px-2.5 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-bold text-slate-700"
+                                                    className="w-full px-2.5 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-bold text-slate-700"
                                                 >
                                                     <option value="Reviewer">Reviewer</option>
                                                     <option value="Approver">Approver</option>
                                                 </select>
                                             </div>
                                             <div className="relative" onKeyDown={handleSuggestionKeys} onBlur={handleSuggestionBlur}>
-                                                <label htmlFor="intake-signer-name" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Name</label>
+                                                <label htmlFor="intake-signer-name" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Name</label>
                                                 <input
                                                     id="intake-signer-name"
                                                     type="text"
@@ -1448,10 +1453,10 @@ const UploadModal = ({
                                                     onFocus={() => setActiveSignerInput('name')}
                                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddSigner(); } }}
                                                     placeholder="e.g. Clara Singh"
-                                                    className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                    className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                                 />
                                                 {activeSignerInput === 'name' && getSignerSuggestions(signerName, 'name').length > 0 && (
-                                                    <div className="absolute z-20 top-full mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+                                                    <div className="absolute z-20 top-full mt-1 w-full overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg">
                                                         {getSignerSuggestions(signerName, 'name').map((user) => (
                                                             <button
                                                                 key={user.user_id}
@@ -1465,7 +1470,7 @@ const UploadModal = ({
                                                                 className="block w-full px-3 py-2 text-left hover:bg-slate-50"
                                                             >
                                                                 <span className="block text-xs font-semibold text-slate-700">{user.full_name}</span>
-                                                                <span className="block text-[10px] text-slate-400">{user.email}</span>
+                                                                <span className="block text-[10px] text-slate-600">{user.email}</span>
                                                                 {getUserWorkflowRoles(user).length > 0 && (
                                                                     <span className="block text-[9px] font-semibold text-primary">
                                                                         {getUserWorkflowRoles(user).join(' · ')}
@@ -1477,7 +1482,7 @@ const UploadModal = ({
                                                 )}
                                             </div>
                                             <div className="relative" onKeyDown={handleSuggestionKeys} onBlur={handleSuggestionBlur}>
-                                                <label htmlFor="intake-signer-email" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Email</label>
+                                                <label htmlFor="intake-signer-email" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Email</label>
                                                 <input
                                                     id="intake-signer-email"
                                                     type="email"
@@ -1486,10 +1491,10 @@ const UploadModal = ({
                                                     onFocus={() => setActiveSignerInput('email')}
                                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddSigner(); } }}
                                                     placeholder="name@docsigner.corp"
-                                                    className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                    className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                                 />
                                                 {activeSignerInput === 'email' && getSignerSuggestions(signerEmail, 'email').length > 0 && (
-                                                    <div className="absolute z-20 top-full mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+                                                    <div className="absolute z-20 top-full mt-1 w-full overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg">
                                                         {getSignerSuggestions(signerEmail, 'email').map((user) => (
                                                             <button
                                                                 key={user.user_id}
@@ -1503,7 +1508,7 @@ const UploadModal = ({
                                                                 className="block w-full px-3 py-2 text-left hover:bg-slate-50"
                                                             >
                                                                 <span className="block text-xs font-semibold text-slate-700">{user.full_name}</span>
-                                                                <span className="block text-[10px] text-slate-400">{user.email}</span>
+                                                                <span className="block text-[10px] text-slate-600">{user.email}</span>
                                                                 {getUserWorkflowRoles(user).length > 0 && (
                                                                     <span className="block text-[9px] font-semibold text-primary">
                                                                         {getUserWorkflowRoles(user).join(' · ')}
@@ -1539,7 +1544,7 @@ const UploadModal = ({
                                                 {selectedSigners.map((signer) => (
                                                     <span
                                                         key={`${signer.assignment}-${signer.user_id}`}
-                                                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                                                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-semibold text-slate-700"
                                                     >
                                                         {signer.full_name}
                                                         <span className={`text-[8px] font-black uppercase tracking-wider ${signer.assignment === 'Approver' ? 'text-emerald' : 'text-primary'}`}>
@@ -1550,7 +1555,7 @@ const UploadModal = ({
                                                                 type="button"
                                                                 onClick={() => handleRemoveSigner(signer)}
                                                                 title="Remove signer"
-                                                                className="p-0.5 rounded-full text-slate-400 hover:text-ruby hover:bg-ruby/10 transition-colors"
+                                                                className="p-0.5 rounded-full text-slate-600 hover:text-ruby hover:bg-ruby/10 transition-colors"
                                                             >
                                                                 <X size={11} />
                                                             </button>
@@ -1559,7 +1564,7 @@ const UploadModal = ({
                                                 ))}
                                             </div>
                                         ) : (
-                                            <p className="text-[11px] text-slate-400 italic">No signers added yet.</p>
+                                            <p className="text-[11px] text-slate-600 italic">No signers added yet.</p>
                                         )}
                                     </div>
                                 </div>
@@ -1570,7 +1575,7 @@ const UploadModal = ({
                                     <div className="flex items-start justify-between gap-3">
                                         <div>
                                             <h4 className="text-sm font-bold text-slate-800">Sign Placement</h4>
-                                            <p className="text-xs text-slate-500 mt-1">Signature boxes are placed automatically when you open this step. Drag any box to adjust it.</p>
+                                            <p className="text-xs text-slate-600 mt-1">Signature boxes are placed automatically when you open this step. Drag any box to adjust it.</p>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-3">
                                             <button
@@ -1595,7 +1600,7 @@ const UploadModal = ({
                                                 <button
                                                     type="button"
                                                     onClick={clearPlacements}
-                                                    className="block ml-auto mt-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-400 hover:text-ruby transition-colors"
+                                                    className="block ml-auto mt-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-600 hover:text-ruby transition-colors"
                                                 >
                                                     Clear all
                                                 </button>
@@ -1606,14 +1611,14 @@ const UploadModal = ({
 
                                     <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4">
                                         <div className={cn(
-                                            'border border-slate-200 rounded-lg p-3 bg-slate-50/40 flex flex-col min-h-0',
+                                            'border border-slate-300 rounded-lg p-3 bg-slate-50/40 flex flex-col min-h-0',
                                             sourceType === 'FILE' && file ? 'md:h-[520px]' : 'md:h-[440px]'
                                         )}>
                                             <div className="flex items-center justify-between mb-2.5">
-                                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Stakeholders</p>
-                                                <span className="text-[8px] font-bold text-slate-400">Click to place</span>
+                                                <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest">Stakeholders</p>
+                                                <span className="text-[8px] font-bold text-slate-600">Click to place</span>
                                             </div>
-                                            <p role="status" className="mb-3 text-[10px] text-slate-500">
+                                            <p role="status" className="mb-3 text-[10px] text-slate-600">
                                                 {autoPlacementMessage || 'Automatic placement runs when this step opens.'}
                                             </p>
                                             {autoPlacementDetails.inferred.map(({ name, email }) => (
@@ -1643,7 +1648,7 @@ const UploadModal = ({
                                                                 'w-full p-2.5 rounded-lg border flex items-center gap-2 text-left transition-all',
                                                                 isPlaced
                                                                     ? 'border-solid shadow-sm'
-                                                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm'
+                                                                    : 'border-slate-300 bg-white hover:border-slate-400 hover:shadow-sm'
                                                             )}
                                                         >
                                                             <div
@@ -1654,8 +1659,8 @@ const UploadModal = ({
                                                             </div>
                                                             <div className="min-w-0 flex-1">
                                                                 <div className="text-[11px] font-bold text-slate-800 truncate">{signer.full_name}</div>
-                                                                <div className="text-[9px] text-slate-500 truncate" title={signer.email || ''}>{signer.email || 'Email unavailable'}</div>
-                                                                <div className="text-[8px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                                                                <div className="text-[9px] text-slate-600 truncate" title={signer.email || ''}>{signer.email || 'Email unavailable'}</div>
+                                                                <div className="text-[8px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1">
                                                                     {signer.assignment}
                                                                     {isPlaced && (
                                                                         <span style={{ color: signer.color }}>· Placed</span>
@@ -1676,12 +1681,12 @@ const UploadModal = ({
                                                     );
                                                 })}
                                                 {signerCards.length === 0 && (
-                                                    <p className="text-[11px] text-slate-400 italic">No signers selected yet.</p>
+                                                    <p className="text-[11px] text-slate-600 italic">No signers selected yet.</p>
                                                 )}
                                             </div>
                                             <div className="mt-3 p-2.5 bg-primary/5 rounded-lg border border-primary/10 flex items-start gap-2">
                                                 <MousePointer2 size={13} className="text-primary mt-0.5 shrink-0" />
-                                                <p className="text-[9px] text-slate-500 leading-relaxed">
+                                                <p className="text-[9px] text-slate-600 leading-relaxed">
                                                     Choose a page and select a stakeholder with Enter. Tab to a box and use arrow keys to move it. Hold Shift to move faster. Tab to its resize control and use arrows to resize. Press Delete on the box to remove it.
                                                 </p>
                                             </div>
@@ -1709,38 +1714,38 @@ const UploadModal = ({
                                 <div className="space-y-5 animate-in fade-in duration-200">
                                     <div>
                                         <h4 className="text-sm font-bold text-slate-800">Preview & Save</h4>
-                                        <p className="text-xs text-slate-500 mt-1">Save this document as a draft, or publish it immediately to the assigned reviewers and approvers.</p>
+                                        <p className="text-xs text-slate-600 mt-1">Save this document as a draft, or publish it immediately to the assigned reviewers and approvers.</p>
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Document</p>
+                                        <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/40">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">Document</p>
                                             <p className="text-sm font-bold text-slate-800 break-words">{title || 'Untitled'}</p>
-                                            {description && <p className="text-[11px] text-slate-500 mt-1 break-words">{description}</p>}
-                                            {department && <p className="text-[10px] text-slate-500 mt-1">{department}</p>}
-                                            <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 min-w-0">
+                                            {description && <p className="text-[11px] text-slate-600 mt-1 break-words">{description}</p>}
+                                            {department && <p className="text-[10px] text-slate-600 mt-1">{department}</p>}
+                                            <p className="text-[11px] text-slate-600 mt-1 flex items-center gap-1 min-w-0">
                                                 <FileText size={12} className="shrink-0" />
                                                 <span className="truncate">
                                                     {sourceType === 'FILE' ? (file?.name || 'No file selected') : googleUrl || 'No URL entered'}
                                                 </span>
                                             </p>
                                         </div>
-                                        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Workflow</p>
+                                        <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/40">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">Workflow</p>
                                             <p className="text-[11px] text-slate-600">
                                                 <span className="font-bold text-slate-800">{selectedReviewerUsers.length}</span> reviewer{selectedReviewerUsers.length === 1 ? '' : 's'}
                                                 {' · '}
                                                 <span className="font-bold text-slate-800">{selectedApproverUsers.length}</span> approver{selectedApproverUsers.length === 1 ? '' : 's'}
                                             </p>
-                                            <p className="text-[10px] text-slate-500 mt-2 flex items-center gap-1.5">
+                                            <p className="text-[10px] text-slate-600 mt-2 flex items-center gap-1.5">
                                                 <CheckCircle size={11} className="text-emerald shrink-0" />
                                                 All {placedCount} signature areas placed across {placedPageCount} {placedPageCount === 1 ? 'page' : 'pages'}.
                                             </p>
                                         </div>
                                     </div>
 
-                                    <div className="border border-slate-200 rounded-lg p-4">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3">Assigned people</p>
+                                    <div className="border border-slate-300 rounded-lg p-4">
+                                        <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-3">Assigned people</p>
                                         <div className="flex flex-wrap gap-2">
                                             {signerCards.map((signer) => (
                                                 <span
@@ -1750,19 +1755,19 @@ const UploadModal = ({
                                                 >
                                                     <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: signer.color }} />
                                                     {signer.full_name}
-                                                    <span className="text-[8px] uppercase tracking-wider text-slate-400">{signer.assignment}</span>
+                                                    <span className="text-[8px] uppercase tracking-wider text-slate-600">{signer.assignment}</span>
                                                 </span>
                                             ))}
                                         </div>
                                     </div>
 
-                                    <div className="border border-slate-200 rounded-lg p-4 space-y-3">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                                            CCs <span className="text-slate-300 normal-case tracking-normal font-bold">(optional)</span>
+                                    <div className="border border-slate-300 rounded-lg p-4 space-y-3">
+                                        <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest">
+                                            CCs <span className="text-slate-600 normal-case tracking-normal font-bold">(optional)</span>
                                         </p>
                                         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
                                             <div>
-                                                <label htmlFor="intake-cc-name" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Name</label>
+                                                <label htmlFor="intake-cc-name" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Name</label>
                                                 <input
                                                     id="intake-cc-name"
                                                     type="text"
@@ -1770,11 +1775,11 @@ const UploadModal = ({
                                                     onChange={(e) => { setCcName(e.target.value); setCcError(''); }}
                                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCc(); } }}
                                                     placeholder="Enter CC name"
-                                                    className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                    className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                                 />
                                             </div>
                                             <div>
-                                                <label htmlFor="intake-cc-email" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Email</label>
+                                                <label htmlFor="intake-cc-email" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Email</label>
                                                 <input
                                                     id="intake-cc-email"
                                                     type="email"
@@ -1782,7 +1787,7 @@ const UploadModal = ({
                                                     onChange={(e) => { setCcEmail(e.target.value); setCcError(''); }}
                                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCc(); } }}
                                                     placeholder="manager@company.com"
-                                                    className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                    className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                                 />
                                             </div>
                                             <button
@@ -1801,15 +1806,15 @@ const UploadModal = ({
                                                 {ccList.map((cc) => (
                                                     <span
                                                         key={cc.email}
-                                                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                                                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-semibold text-slate-700"
                                                     >
                                                         {cc.name || cc.email}
-                                                        <span className="text-[8px] font-black uppercase tracking-wider text-slate-400">{cc.email}</span>
+                                                        <span className="text-[8px] font-black uppercase tracking-wider text-slate-600">{cc.email}</span>
                                                         <button
                                                             type="button"
                                                             onClick={() => handleRemoveCc(cc.email)}
                                                             title="Remove CC"
-                                                            className="p-0.5 rounded-full text-slate-400 hover:text-ruby hover:bg-ruby/10 transition-colors"
+                                                            className="p-0.5 rounded-full text-slate-600 hover:text-ruby hover:bg-ruby/10 transition-colors"
                                                         >
                                                             <X size={11} />
                                                         </button>
@@ -1817,27 +1822,27 @@ const UploadModal = ({
                                                 ))}
                                             </div>
                                         )}
-                                        <p className="text-[9px] text-slate-400 font-medium">
+                                        <p className="text-[9px] text-slate-600 font-medium">
                                             CCs only receive the notification email — they are not asked to sign, so any email address works.
                                         </p>
                                     </div>
 
-                                    <div className="border border-slate-200 rounded-lg p-4 space-y-3">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Email to signers</p>
+                                    <div className="border border-slate-300 rounded-lg p-4 space-y-3">
+                                        <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest">Email to signers</p>
                                         <div>
-                                            <label htmlFor="intake-email-title" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Title</label>
+                                            <label htmlFor="intake-email-title" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">Title</label>
                                             <input
                                                 id="intake-email-title"
                                                 type="text"
                                                 value={emailSubject}
                                                 onChange={(e) => setEmailSubject(e.target.value)}
                                                 placeholder={`Signature requested: ${title || 'your document'}`}
-                                                className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
+                                                className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700"
                                             />
                                         </div>
                                         <div>
-                                            <label htmlFor="intake-email-message" className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">
-                                                Message <span className="text-slate-300 normal-case tracking-normal font-bold">(optional)</span>
+                                            <label htmlFor="intake-email-message" className="text-[9px] font-black text-slate-600 uppercase tracking-widest block mb-1.5">
+                                                Message <span className="text-slate-600 normal-case tracking-normal font-bold">(optional)</span>
                                             </label>
                                             <textarea
                                                 id="intake-email-message"
@@ -1845,17 +1850,17 @@ const UploadModal = ({
                                                 onChange={(e) => setEmailMessage(e.target.value)}
                                                 rows={3}
                                                 placeholder="Add a short note for the signers…"
-                                                className="w-full px-3 py-2 border border-slate-200 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700 resize-none"
+                                                className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg focus:ring-4 focus:ring-primary/5 focus:border-primary/50 focus:outline-none transition-all text-xs font-medium text-slate-700 resize-none"
                                             />
                                         </div>
                                     </div>
 
-                                    <div className="border border-slate-200 rounded-lg overflow-hidden">
-                                        <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                                    <div className="border border-slate-300 rounded-lg overflow-hidden">
+                                        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
                                                 <FileSignature size={12} /> Placement preview
                                             </p>
-                                            <span className="text-[9px] font-bold text-slate-400">All pages · {placedCount} zones</span>
+                                            <span className="text-[9px] font-bold text-slate-600">All pages · {placedCount} zones</span>
                                         </div>
                                         <div className="p-3 bg-slate-100/60">
                                             <SignPlacementCanvas
@@ -1880,7 +1885,7 @@ const UploadModal = ({
                                         </div>
                                         <div>
                                             <p className="text-sm font-bold">Draft saved successfully</p>
-                                            <p className="mt-0.5 text-xs font-semibold text-slate-500">{title}</p>
+                                            <p className="mt-0.5 text-xs font-semibold text-slate-600">{title}</p>
                                         </div>
                                     </div>
                                 </div>
@@ -1889,38 +1894,38 @@ const UploadModal = ({
                                 <div className="space-y-5 animate-in fade-in duration-200">
                                     <div>
                                         <h4 className="text-sm font-bold text-slate-800">Draft Document Preview</h4>
-                                        <p className="text-xs text-slate-500 mt-1">Review this saved draft before publishing it to reviewers.</p>
+                                        <p className="text-xs text-slate-600 mt-1">Review this saved draft before publishing it to reviewers.</p>
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Document</p>
+                                        <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/40">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">Document</p>
                                             <p className="text-sm font-bold text-slate-800 break-words">{title || 'Untitled'}</p>
-                                            {description && <p className="text-[11px] text-slate-500 mt-1 break-words">{description}</p>}
-                                            {department && <p className="text-[10px] text-slate-500 mt-1">{department}</p>}
-                                            <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 min-w-0">
+                                            {description && <p className="text-[11px] text-slate-600 mt-1 break-words">{description}</p>}
+                                            {department && <p className="text-[10px] text-slate-600 mt-1">{department}</p>}
+                                            <p className="text-[11px] text-slate-600 mt-1 flex items-center gap-1 min-w-0">
                                                 <FileText size={12} className="shrink-0" />
                                                 <span className="truncate">{sourceType === 'FILE' ? (file?.name || 'No file selected') : googleUrl || 'No URL entered'}</span>
                                             </p>
                                         </div>
-                                        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/40">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Workflow</p>
+                                        <div className="border border-slate-300 rounded-lg p-4 bg-slate-50/40">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">Workflow</p>
                                             <p className="text-[11px] text-slate-600">
                                                 <span className="font-bold text-slate-800">{selectedReviewerUsers.length}</span> reviewer{selectedReviewerUsers.length === 1 ? '' : 's'}
                                                 {' · '}
                                                 <span className="font-bold text-slate-800">{selectedApproverUsers.length}</span> approver{selectedApproverUsers.length === 1 ? '' : 's'}
                                             </p>
-                                            <p className="text-[10px] text-slate-500 mt-2 flex items-center gap-1.5">
+                                            <p className="text-[10px] text-slate-600 mt-2 flex items-center gap-1.5">
                                                 <CheckCircle size={11} className="text-emerald shrink-0" />
                                                 All {placedCount} signature areas placed across {placedPageCount} {placedPageCount === 1 ? 'page' : 'pages'}.
                                             </p>
                                         </div>
                                     </div>
-                                    <div className="border border-slate-200 rounded-lg overflow-hidden">
-                                        <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
-                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                                    <div className="border border-slate-300 rounded-lg overflow-hidden">
+                                        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2">
+                                            <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
                                                 <FileSignature size={12} /> Placement preview
                                             </p>
-                                            <span className="text-[9px] font-bold text-slate-400">All pages · {placedCount} zones</span>
+                                            <span className="text-[9px] font-bold text-slate-600">All pages · {placedCount} zones</span>
                                         </div>
                                         <div className="p-3 bg-slate-100/60">
                                             <SignPlacementCanvas
@@ -2008,7 +2013,7 @@ const UploadModal = ({
                             )}
                         </div>
 
-                        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-3 bg-white shrink-0">
+                        <div className="px-6 py-4 border-t border-slate-200 flex items-center justify-between gap-3 bg-white shrink-0">
                             <button
                                 type="button"
                                 onClick={step === 5 && (!outcome && activeDraftId)
@@ -2151,7 +2156,7 @@ const UploadModal = ({
                 </>
                 {publishConfirmationOpen && (
                     <div data-intake-overlay className="fixed inset-0 z-[105] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-                        <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
+                        <div className="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl">
                             <div className="flex items-start gap-3">
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
                                     <AlertTriangle size={20} />
@@ -2160,7 +2165,7 @@ const UploadModal = ({
                                     <h3 className="text-sm font-bold text-slate-800">
                                         {publishConfirmationType === 'resubmit' ? 'Resubmit to reviewers?' : 'Publish to reviewers?'}
                                     </h3>
-                                    <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
                                         {publishConfirmationType === 'resubmit'
                                             ? 'This will resubmit the document with your changes.'
                                             : signMode === 'ME_OTHERS'

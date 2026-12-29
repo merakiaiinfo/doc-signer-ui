@@ -11,6 +11,8 @@ import {
     SIGNATURE_BOX_HEIGHT_PX,
 } from '../utils/signerColors';
 import { hasRole } from '../utils/userRoles';
+import { isLastPendingSignerInCurrentStage } from '../utils/workflowSigners';
+import ReplaceSignerModal from '../components/ReplaceSignerModal';
 import { getGoogleDocsPreviewUrl } from '../utils/googleDocs';
 import {
     findAuthorSigner,
@@ -91,6 +93,7 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const [isSavingDraft, setIsSavingDraft] = useState(false);
     const [editReturnedOpen, setEditReturnedOpen] = useState(false);
     const [deletingSignerAssignmentId, setDeletingSignerAssignmentId] = useState(null);
+    const [replacementTarget, setReplacementTarget] = useState(null);
     const notificationRequested = location.state?.notificationRequested;
     const publishSuccess = location.state?.publishSuccess;
 
@@ -225,6 +228,11 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
         const signerAssignmentId = getSignerAssignmentId(signer);
         if (signerAssignmentId == null || isCompletedSigner(signer)) return;
 
+        if (isLastPendingSignerInCurrentStage(doc, signer, signers)) {
+            setReplacementTarget(signer);
+            return;
+        }
+
         const signerName = signer.full_name || signer.name || 'this signer';
         if (!window.confirm(`Remove pending assignment for ${signerName}?`)) return;
 
@@ -235,6 +243,46 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
             await fetchDoc();
         } catch (error) {
             setActionError(error.message || 'Could not remove the pending signer assignment.');
+        } finally {
+            setDeletingSignerAssignmentId(null);
+        }
+    };
+
+    const replaceCurrentStageSigner = async (replacementUser) => {
+        if (!replacementTarget) return;
+        const oldSigner = replacementTarget;
+        const oldAssignmentId = getSignerAssignmentId(oldSigner);
+        setDeletingSignerAssignmentId(oldAssignmentId);
+        setActionError('');
+        try {
+            const roleName = Number(doc?.current_stage_id) === 2 ? 'Reviewer' : 'Approver';
+
+            // Step 1: delete the old signer
+            if (oldAssignmentId != null) {
+                await docService.deleteSignerAssignment(id, oldAssignmentId, oldSigner.user_id);
+            }
+
+            // Step 2: PUT new signer list (old removed, new added) with positions
+            const keptSigners = (signers || [])
+                .filter((s) => String(s.user_id) !== String(oldSigner.user_id));
+            const newSigner = {
+                user_id: Number(replacementUser.user_id),
+                role_name: roleName,
+                x_pos: oldSigner.x_pos || 0,
+                y_pos: oldSigner.y_pos || 0,
+                page_number: oldSigner.page_number || 1,
+                box_width_px: oldSigner.box_width_px || SIGNATURE_BOX_WIDTH_PX,
+                box_height_px: oldSigner.box_height_px || SIGNATURE_BOX_HEIGHT_PX,
+            };
+            await docService.saveSignerPositions(
+                id,
+                [...keptSigners, newSigner]
+            );
+
+            setReplacementTarget(null);
+            await fetchDoc();
+        } catch (error) {
+            setActionError(error.message || 'Could not replace the pending signer.');
         } finally {
             setDeletingSignerAssignmentId(null);
         }
@@ -1947,6 +1995,16 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
                         <p className="text-slate-400 text-xs leading-relaxed font-medium">Encrypting final document nodes, verifying signer credentials, and writing cryptographical ledger signatures...</p>
                     </div>
                 </div>
+            )}
+            {replacementTarget && (
+                <ReplaceSignerModal
+                    document={doc}
+                    signer={replacementTarget}
+                    signers={signers}
+                    busy={deletingSignerAssignmentId != null}
+                    onCancel={() => setReplacementTarget(null)}
+                    onReplace={replaceCurrentStageSigner}
+                />
             )}
         </div>
         <UploadModal
