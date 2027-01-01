@@ -32,6 +32,10 @@ const readApiResponse = async (response, operation) => {
     return result;
 };
 
+const wait = (milliseconds) => new Promise((resolve) => {
+    window.setTimeout(resolve, milliseconds);
+});
+
 const requestSlaConfig = async (path, data) => {
     const userId = localStorage.getItem('sim_user_id') || '4';
     const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -347,15 +351,28 @@ export const docService = {
         const url = recordView
             ? `${API_BASE_URL}/documents/${id}?recordView=true`
             : `${API_BASE_URL}/documents/${id}`;
-        const response = await fetch(url, {
-            cache: 'no-store',
-            headers: {
-                'x-user-id': userId,
-                'Cache-Control': 'no-cache',
-                'Pragma': 'no-cache',
+        let response;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+                response = await fetch(url, {
+                    cache: 'no-store',
+                    headers: {
+                        'x-user-id': userId,
+                        'Cache-Control': 'no-cache',
+                        'Pragma': 'no-cache',
+                    }
+                });
+            } catch (error) {
+                if (attempt === 2) throw error;
+                await wait(500 * (attempt + 1));
+                continue;
             }
-        });
-        if (!response.ok) {
+
+            if (response.ok) break;
+            if ([502, 503, 504].includes(response.status) && attempt < 2) {
+                await wait(500 * (attempt + 1));
+                continue;
+            }
             throw new Error(`Failed to load document (${response.status})`);
         }
         const documentDetails = await response.json();
@@ -556,6 +573,21 @@ if (localDraft?.is_local_source_cache) {
             body: JSON.stringify({ signers: signerIds }),
         });
         return readApiResponse(response, 'update signer assignments');
+    },
+
+    async addSignerAssignments(documentId, signers) {
+        const userId = localStorage.getItem('sim_user_id') || '1';
+        const response = await fetch(`${API_BASE_URL}/documents/${encodeURIComponent(documentId)}/signers`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-user-id': userId,
+            },
+            body: JSON.stringify({
+                signers: Array.isArray(signers) ? signers : [],
+            }),
+        });
+        return readApiResponse(response, 'add signer assignments');
     },
 
     // Persist signature placement coordinates for all workflow signers

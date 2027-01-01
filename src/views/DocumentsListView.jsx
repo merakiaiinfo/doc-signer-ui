@@ -151,6 +151,16 @@ const DocumentsListView = ({ currentUser }) => {
         doc.status === 'DRAFT' &&
         isDocumentAuthor(doc);
 
+    const openDocument = (doc) => {
+        if (doc.status === 'DRAFT' && canManageDraft(doc)) {
+            setDraftViewId(doc.doc_id);
+            setDraftViewMode('view');
+            setIsModalOpen(true);
+            return;
+        }
+        navigate(`/documents/${doc.doc_id}`);
+    };
+
     const isCompleted = (doc) => doc.current_stage_id === 4 || doc.status === 'CLOSED';
     const isReturned = (doc) =>
         ['RETURNED_FOR_FIX', 'RETURNED', 'RETURN_TO_AUTHOR'].includes(
@@ -319,22 +329,19 @@ const DocumentsListView = ({ currentUser }) => {
                 await docService.deleteSignerAssignment(currentDetails.doc_id, assignmentId, oldSigner.user_id);
             }
 
-            // Step 2: PUT new signer list (old removed, new added) with positions
-            const keptSigners = (currentDetails.signers || [])
-                .filter((s) => String(s.user_id) !== String(oldSigner.user_id));
+            // Step 2: add the replacement through the signer assignment endpoint
             const newSigner = {
                 user_id: Number(replacementUser.user_id),
                 role_name: roleName,
+                sign_order: oldSigner.sign_order,
                 x_pos: oldSigner.x_pos || 0,
                 y_pos: oldSigner.y_pos || 0,
                 page_number: oldSigner.page_number || 1,
                 box_width_px: oldSigner.box_width_px || 150,
                 box_height_px: oldSigner.box_height_px || 50,
+                status: 'PENDING',
             };
-            await docService.saveSignerPositions(
-                currentDetails.doc_id,
-                [...keptSigners, newSigner]
-            );
+            await docService.addSignerAssignments(currentDetails.doc_id, [newSigner]);
 
             setReplacementRequest(null);
             await fetchDocs();
@@ -698,7 +705,20 @@ const DocumentsListView = ({ currentUser }) => {
                                             : '';
                                         
                                         return (
-                                            <tr key={doc.doc_id} className="hover:bg-slate-50/20 transition-all group">
+                                            <tr
+                                                key={doc.doc_id}
+                                                onClick={() => openDocument(doc)}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.preventDefault();
+                                                        openDocument(doc);
+                                                    }
+                                                }}
+                                                role="link"
+                                                tabIndex={0}
+                                                aria-label={`View ${doc.title}`}
+                                                className="cursor-pointer hover:bg-slate-50/20 transition-all group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                                            >
                                                 <td className="px-6 py-4.5">
                                                     <div className="flex items-center gap-3">
                                                         <div className="w-9 h-9 rounded-lg bg-primary/5 flex items-center justify-center text-primary border border-primary/10">
@@ -781,17 +801,9 @@ const DocumentsListView = ({ currentUser }) => {
                                 ? getReturnedReviewerName(doc)
                                 : '';
                             return (
-                                <div 
-                                    key={doc.doc_id} 
-                                    onClick={() => {
-                                        if (doc.status === 'DRAFT' && canManageDraft(doc)) {
-                                            setDraftViewId(doc.doc_id);
-                                            setDraftViewMode('view');
-                                            setIsModalOpen(true);
-                                        } else {
-                                            navigate(`/documents/${doc.doc_id}`);
-                                        }
-                                    }}
+                                <div
+                                    key={doc.doc_id}
+                                    onClick={() => openDocument(doc)}
                                     className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm space-y-4 hover:border-slate-200 transition-all cursor-pointer"
                                 >
                                     <div className="flex justify-between items-start gap-3">

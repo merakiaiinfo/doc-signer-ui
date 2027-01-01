@@ -94,6 +94,7 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const [editReturnedOpen, setEditReturnedOpen] = useState(false);
     const [deletingSignerAssignmentId, setDeletingSignerAssignmentId] = useState(null);
     const [replacementTarget, setReplacementTarget] = useState(null);
+    const [auditUserNames, setAuditUserNames] = useState({});
     const notificationRequested = location.state?.notificationRequested;
     const publishSuccess = location.state?.publishSuccess;
 
@@ -180,6 +181,31 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const authorSigned = hasAuthorSignedToPublish(docWithSigners, authorSigner);
     const getAuditPerformerRole = (log) =>
         formatAuditRole(log, docWithSigners, { authorSigner, authorSigned, fallback: '' });
+    const formatAuditComment = (comment) => {
+        const message = String(comment || '');
+        return message.replace(/\buser\s+([A-Za-z0-9_-]+)\b/gi, (match, userId) => {
+            const name = auditUserNames[String(userId)];
+            return name ? `user ${name}` : match;
+        });
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        docService.getSigners()
+            .then((users) => {
+                if (cancelled) return;
+                const names = {};
+                (Array.isArray(users) ? users : []).forEach((user) => {
+                    const name = user.full_name || user.name || user.email;
+                    if (user.user_id != null && name) names[String(user.user_id)] = name;
+                });
+                setAuditUserNames(names);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         if (!annotationDraft) return undefined;
@@ -215,9 +241,6 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
             setIsLocalDraft(Boolean(data.is_local_draft));
         } catch (err) {
             console.error("Failed to fetch document:", err);
-            setDoc(null);
-            setSigners([]);
-            setSignatureErrors([]);
             setLoadError(err.message || 'The server could not load this document.');
         } finally {
             setLoading(false);
@@ -262,22 +285,19 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
                 await docService.deleteSignerAssignment(id, oldAssignmentId, oldSigner.user_id);
             }
 
-            // Step 2: PUT new signer list (old removed, new added) with positions
-            const keptSigners = (signers || [])
-                .filter((s) => String(s.user_id) !== String(oldSigner.user_id));
+            // Step 2: add the replacement through the signer assignment endpoint
             const newSigner = {
                 user_id: Number(replacementUser.user_id),
                 role_name: roleName,
+                sign_order: oldSigner.sign_order,
                 x_pos: oldSigner.x_pos || 0,
                 y_pos: oldSigner.y_pos || 0,
                 page_number: oldSigner.page_number || 1,
                 box_width_px: oldSigner.box_width_px || SIGNATURE_BOX_WIDTH_PX,
                 box_height_px: oldSigner.box_height_px || SIGNATURE_BOX_HEIGHT_PX,
+                status: 'PENDING',
             };
-            await docService.saveSignerPositions(
-                id,
-                [...keptSigners, newSigner]
-            );
+            await docService.addSignerAssignments(id, [newSigner]);
 
             setReplacementTarget(null);
             await fetchDoc();
@@ -1418,7 +1438,7 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
                                                         </span>
                                                         {log.comments && !String(log.comments).toLowerCase().includes('lifecycle') && (
                                                             <p className="text-[10px] text-slate-500 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100/80 mt-2 font-medium">
-                                                                {log.comments}
+                                                                {formatAuditComment(log.comments)}
                                                             </p>
                                                         )}
                                                     </div>

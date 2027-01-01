@@ -28,6 +28,28 @@ const latestStageEntryTime = (doc, stage) => {
     return times.length ? Math.max(...times) : null;
 };
 
+const latestSignerAssignmentTime = (doc, signer, currentUser) => {
+    const logs = Array.isArray(doc.audit_log) ? doc.audit_log : [];
+    const signerId = String(signer?.user_id ?? currentUser?.user_id ?? '');
+    const signerName = normalizeAuditName(signer?.full_name || signer?.name || currentUser?.full_name);
+    const times = logs
+        .filter((log) => String(log.action_taken || log.action || '').toUpperCase() === 'SIGNER_ADDED')
+        .filter((log) => {
+            const comments = String(log.comments || '');
+            return (signerId && comments.includes(`user ${signerId}`)) ||
+                (signerName && normalizeAuditName(comments).includes(`user ${signerName}`));
+        })
+        .map((log) => new Date(log.created_at || log.timestamp || '').getTime())
+        .filter(Number.isFinite);
+    return times.length ? Math.max(...times) : null;
+};
+
+const normalizeAuditName = (value) =>
+    String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+
 const STAT_DEFS = [
     { key: 'draft', label: 'Draft', dotClass: 'bg-slate-300' },
     { key: 'pendingAction', label: 'Pending review', dotClass: 'bg-amber-400' },
@@ -150,14 +172,17 @@ const HomeView = ({ currentUser }) => {
                 }
 
                 const stageEntryTime = latestStageEntryTime(doc, stage);
-                const assignedAt = doc.stage_updated_at || signer?.assigned_at;
+                const signerAssignmentTime = latestSignerAssignmentTime(doc, signer, currentUser);
+                const assignedAt = signerAssignmentTime ?? signer?.assigned_at ?? doc.stage_updated_at;
                 const updatedAt = assignedAt || doc.updated_at || signer?.created_at || doc.created_at;
-                const updatedTime = stageEntryTime ?? new Date(updatedAt || '').getTime();
+                const updatedTime = assignedAt != null
+                    ? assignedAt
+                    : (stageEntryTime ?? new Date(updatedAt || '').getTime());
                 return [{
                     ...doc,
                     pendingRole: expectedRole,
                     pendingTimestamp: Number.isFinite(updatedTime) ? updatedTime : 0,
-                    pendingTimeLabel: stageEntryTime != null || assignedAt ? 'Assigned' : doc.updated_at ? 'Updated' : 'Created',
+                    pendingTimeLabel: assignedAt != null ? 'Assigned' : stageEntryTime != null ? 'Updated' : doc.updated_at ? 'Updated' : 'Created',
                 }];
             })
             .sort((a, b) => b.pendingTimestamp - a.pendingTimestamp);
