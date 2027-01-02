@@ -11,6 +11,8 @@ import {
     SIGNATURE_BOX_HEIGHT_PX,
 } from '../utils/signerColors';
 import { hasRole } from '../utils/userRoles';
+import { isLastPendingSignerInCurrentStage } from '../utils/workflowSigners';
+import ReplaceSignerModal from '../components/ReplaceSignerModal';
 import { getGoogleDocsPreviewUrl } from '../utils/googleDocs';
 import {
     findAuthorSigner,
@@ -91,6 +93,8 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const [isSavingDraft, setIsSavingDraft] = useState(false);
     const [editReturnedOpen, setEditReturnedOpen] = useState(false);
     const [deletingSignerAssignmentId, setDeletingSignerAssignmentId] = useState(null);
+    const [replacementTarget, setReplacementTarget] = useState(null);
+    const [auditUserNames, setAuditUserNames] = useState({});
     const notificationRequested = location.state?.notificationRequested;
     const publishSuccess = location.state?.publishSuccess;
 
@@ -177,6 +181,31 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const authorSigned = hasAuthorSignedToPublish(docWithSigners, authorSigner);
     const getAuditPerformerRole = (log) =>
         formatAuditRole(log, docWithSigners, { authorSigner, authorSigned, fallback: '' });
+    const formatAuditComment = (comment) => {
+        const message = String(comment || '');
+        return message.replace(/\buser\s+([A-Za-z0-9_-]+)\b/gi, (match, userId) => {
+            const name = auditUserNames[String(userId)];
+            return name ? `user ${name}` : match;
+        });
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        docService.getSigners()
+            .then((users) => {
+                if (cancelled) return;
+                const names = {};
+                (Array.isArray(users) ? users : []).forEach((user) => {
+                    const name = user.full_name || user.name || user.email;
+                    if (user.user_id != null && name) names[String(user.user_id)] = name;
+                });
+                setAuditUserNames(names);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         if (!annotationDraft) return undefined;
@@ -212,9 +241,6 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
             setIsLocalDraft(Boolean(data.is_local_draft));
         } catch (err) {
             console.error("Failed to fetch document:", err);
-            setDoc(null);
-            setSigners([]);
-            setSignatureErrors([]);
             setLoadError(err.message || 'The server could not load this document.');
         } finally {
             setLoading(false);
@@ -224,6 +250,11 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
     const handleRemovePendingSigner = async (signer) => {
         const signerAssignmentId = getSignerAssignmentId(signer);
         if (signerAssignmentId == null || isCompletedSigner(signer)) return;
+
+        if (isLastPendingSignerInCurrentStage(doc, signer, signers)) {
+            setReplacementTarget(signer);
+            return;
+        }
 
         const signerName = signer.full_name || signer.name || 'this signer';
         if (!window.confirm(`Remove pending assignment for ${signerName}?`)) return;
@@ -235,6 +266,43 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
             await fetchDoc();
         } catch (error) {
             setActionError(error.message || 'Could not remove the pending signer assignment.');
+        } finally {
+            setDeletingSignerAssignmentId(null);
+        }
+    };
+
+    const replaceCurrentStageSigner = async (replacementUser) => {
+        if (!replacementTarget) return;
+        const oldSigner = replacementTarget;
+        const oldAssignmentId = getSignerAssignmentId(oldSigner);
+        setDeletingSignerAssignmentId(oldAssignmentId);
+        setActionError('');
+        try {
+            const roleName = Number(doc?.current_stage_id) === 2 ? 'Reviewer' : 'Approver';
+
+            // Step 1: delete the old signer
+            if (oldAssignmentId != null) {
+                await docService.deleteSignerAssignment(id, oldAssignmentId, oldSigner.user_id);
+            }
+
+            // Step 2: add the replacement through the signer assignment endpoint
+            const newSigner = {
+                user_id: Number(replacementUser.user_id),
+                role_name: roleName,
+                sign_order: oldSigner.sign_order,
+                x_pos: oldSigner.x_pos || 0,
+                y_pos: oldSigner.y_pos || 0,
+                page_number: oldSigner.page_number || 1,
+                box_width_px: oldSigner.box_width_px || SIGNATURE_BOX_WIDTH_PX,
+                box_height_px: oldSigner.box_height_px || SIGNATURE_BOX_HEIGHT_PX,
+                status: 'PENDING',
+            };
+            await docService.addSignerAssignments(id, [newSigner]);
+
+            setReplacementTarget(null);
+            await fetchDoc();
+        } catch (error) {
+            setActionError(error.message || 'Could not replace the pending signer.');
         } finally {
             setDeletingSignerAssignmentId(null);
         }
@@ -1370,7 +1438,7 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
                                                         </span>
                                                         {log.comments && !String(log.comments).toLowerCase().includes('lifecycle') && (
                                                             <p className="text-[10px] text-slate-500 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100/80 mt-2 font-medium">
-                                                                {log.comments}
+                                                                {formatAuditComment(log.comments)}
                                                             </p>
                                                         )}
                                                     </div>
@@ -1947,6 +2015,16 @@ const DocumentReviewView = ({ currentUser, theme, onToggleTheme }) => {
                         <p className="text-slate-400 text-xs leading-relaxed font-medium">Encrypting final document nodes, verifying signer credentials, and writing cryptographical ledger signatures...</p>
                     </div>
                 </div>
+            )}
+            {replacementTarget && (
+                <ReplaceSignerModal
+                    document={doc}
+                    signer={replacementTarget}
+                    signers={signers}
+                    busy={deletingSignerAssignmentId != null}
+                    onCancel={() => setReplacementTarget(null)}
+                    onReplace={replaceCurrentStageSigner}
+                />
             )}
         </div>
         <UploadModal
